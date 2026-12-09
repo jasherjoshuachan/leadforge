@@ -17,7 +17,9 @@ TITLE_WORDS = re.compile(r"\b(ceo|coo|cfo|president|founder|owner|principal|part
 
 def basic_filter_firms(firms, profile):
     skip = [w.lower() for w in profile.get("skip_words", [])]
-    return [f for f in firms if f.domain and not any(w in f.name.lower() for w in skip)]
+    excl = [x.lower() for x in profile.get("exclude_companies", [])]
+    return [f for f in firms if f.domain and not any(w in f.name.lower() for w in skip)
+            and not any(x == f.name.lower() or x == f.domain.lower() or f.name.lower().startswith(x + " ") for x in excl)]
 
 
 def basic_vet_people(people, firm, profile):

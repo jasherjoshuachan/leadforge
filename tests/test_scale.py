@@ -89,3 +89,41 @@ class UndeliverableMovesOn(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundFour(unittest.TestCase):
+    def test_monthly_caps_need_ledger_and_cover_every_service(self):
+        base = {"states": ["TX"], "people_service": "tavily", "caps": {"hunter_discover": 1, "tavily": 1}}
+        with self.assertRaises(pipeline.ProfileError):
+            pipeline.check_profile({**base, "monthly_caps": {"tavily": 1}}, env_check=False)
+        with self.assertRaises(pipeline.ProfileError) as c:
+            pipeline.check_profile({**base, "ledger_dir": "/tmp/x", "monthly_caps": {"tavily": 1}}, env_check=False)
+        self.assertIn("hunter_discover", str(c.exception))
+
+    def test_exclude_companies(self):
+        from leadforge.models import Firm
+        from leadforge import plugins
+        got = plugins.basic_filter_firms([Firm("Example Holdings", "ex.example"), Firm("Acme", "acme.example")], {"exclude_companies": ["Example Holdings"]})
+        self.assertEqual([f.name for f in got], ["Acme"])
+
+    def test_seen_db_restored(self):
+        import tempfile
+        from leadforge.demo import FakeHTTP
+        os.environ.pop("LEADFORGE_SEEN_DB", None)
+        env = dict(os.environ)
+        os.environ.update(LEADFORGE_ENGINE="basic", TAVILY_API_KEY="x", HUNTER_API_KEY="x")
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                p = {"states": ["TX"], "people_service": "tavily", "caps": {"hunter_discover": 1, "tavily": 1}, "seen_db": "/tmp/clientA.sqlite"}
+                pipeline.run(p, d, http=FakeHTTP(), log=lambda *_: None, env_check=False)
+            self.assertNotIn("LEADFORGE_SEEN_DB", os.environ)
+        finally:
+            os.environ.clear(); os.environ.update(env)
+
+    def test_relative_ledger_dir_belongs_to_the_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            json.dump({"ledger_dir": "ledger"}, open(os.path.join(d, "client.json"), "w"))
+            os.makedirs(os.path.join(d, "c"))
+            json.dump({"extends": "../client.json"}, open(os.path.join(d, "c", "x.json"), "w"))
+            self.assertEqual(profiles.load(os.path.join(d, "c", "x.json"))["ledger_dir"], os.path.join(d, "ledger"))

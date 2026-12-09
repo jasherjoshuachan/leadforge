@@ -31,7 +31,10 @@ def cmd_providers(_):
 
 def cmd_run(a):
     from .profiles import load
-    profile = load(a.profile)
+    try:
+        profile = load(a.profile)
+    except (OSError, ValueError) as e:
+        sys.exit(f"profile problem, nothing was spent: {e}")
     try:
         print(json.dumps(pipeline.run(profile, a.out), indent=1))
     except pipeline.ProfileError as e:

@@ -20,7 +20,7 @@ from . import plugins
 
 ACRONYMS = {"ceo", "coo", "cfo", "cio", "evp", "svp", "vp"}
 SUFFIX_WORDS = {"jr", "sr", "ii", "iii", "iv", "md", "phd", "cpa", "mba", "esq", "pe", "cfa", "cpm", "ccim"}
-COLS = ["name", "title", "firm", "domain", "state", "linkedin", "email", "email_status", "email_verdict", "email_source",
+COLS = ["name", "title", "firm", "domain", "state", "headcount", "linkedin", "email", "email_status", "email_verdict", "email_source",
         "confidence", "vet", "source", "evidence"]
 KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "tavily": ("TAVILY_API_KEY",),
         "firecrawl": ("FIRECRAWL_API_KEY",), "snov": ("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET"), "skrapp": ("SKRAPP_API_KEY",),
@@ -60,8 +60,13 @@ def check_profile(profile, env_check=True):
     uses += [("email_verify", s, "email_verify") for s in _as_list(profile.get("email_verifier"))]
     caps = profile.get("caps") or {}
     problems = []
-    if not isinstance(profile.get("states"), list) or not profile["states"]:
-        problems.append("states: give a non-empty list such as [\"TX\"]")
+    if profile.get("monthly_caps") and not profile.get("ledger_dir"):
+        problems.append("monthly_caps needs ledger_dir (where the month's totals are kept)")
+    for c in profile.get("cities", []):
+        if not (isinstance(c, list) and len(c) == 2):
+            problems.append(f"cities: each entry is [\"TX\", \"Dallas\"], not {c!r}")
+    if not isinstance(profile.get("states", []), list) or not (profile.get("states") or profile.get("cities")):
+        problems.append("states or cities: give a non-empty list such as [\"TX\"] or [[\"TX\", \"Dallas\"]]")
     for step, svc, cap in uses:
         if svc not in ALL:
             problems.append(f"{step}: unknown service '{svc}'")
@@ -71,6 +76,8 @@ def check_profile(profile, env_check=True):
         cap_key = "hunter_discover" if step == "hunter_discover" else svc
         if cap_key not in caps:
             problems.append(f"{step}: no cap for '{cap_key}' in caps")
+        if profile.get("ledger_dir") and cap_key not in (profile.get("monthly_caps") or {}):
+            problems.append(f"{step}: no monthly cap for '{cap_key}' in monthly_caps")
         if env_check:
             missing = [k for k in KEYS.get(svc, ()) if not os.environ.get(k, "").strip()]
             if missing:
@@ -99,7 +106,7 @@ def _email(row, nm, domain, finders, verifiers, capped, call):
     next finder (10 Dec 2026: Skrapp's guesses failed 7 of 8 times). A capped service is skipped from then on.
     Verifier chain: the first verifier decides unless it says unknown, then the next one is asked."""
     row["email_status"] = "not_found"
-    tried = []
+    tried, errored = [], 0
     for fd in finders:
         if fd.NAME in capped:
             continue
@@ -107,7 +114,10 @@ def _email(row, nm, domain, finders, verifiers, capped, call):
         if e == "capped":
             capped.add(fd.NAME)
             continue
-        if not (e and e.email) or e.email.lower() in tried:
+        if e is None:
+            errored += 1
+            continue
+        if not e.email or e.email.lower() in tried:
             continue
         tried.append(e.email.lower())
         row["email"], row["email_status"], row["email_source"] = e.email, e.status, fd.NAME
@@ -117,6 +127,8 @@ def _email(row, nm, domain, finders, verifiers, capped, call):
     if not row.get("email"):
         if finders and all(fd.NAME in capped for fd in finders):
             row["email_status"] = "skipped (cap)"
+        elif errored and errored == len([f for f in finders if f.NAME not in capped]):
+            row["email_status"] = "error"
         return
     if len(tried) > 1:
         row["email_status"] = f"all {len(tried)} finds undeliverable"
@@ -133,17 +145,30 @@ def _verify(row, verifiers, capped, call):
             capped.add(vf.NAME)
             row["email_verdict"] = "skipped (cap)"
             continue
-        if v:
-            row["email_verdict"] = v.verdict
-            if v.verdict != "unknown":
-                break
+        if not v:
+            row["email_verdict"] = "error"
+            continue
+        row["email_verdict"] = v.verdict
+        if v.verdict != "unknown":
+            break
 
 
 def run(profile, out_dir, http=None, log=print, env_check=True):
     check_profile(profile, env_check)
     os.makedirs(out_dir, exist_ok=True)
-    if profile.get("seen_db") and not os.environ.get("LEADFORGE_SEEN_DB"):
-        os.environ["LEADFORGE_SEEN_DB"] = profile["seen_db"]
+    old_seen = os.environ.get("LEADFORGE_SEEN_DB")
+    if profile.get("seen_db"):
+        os.environ["LEADFORGE_SEEN_DB"] = profile["seen_db"]       # this client's list, restored when the run ends
+    try:
+        return _run(profile, out_dir, http, log)
+    finally:
+        if old_seen is None:
+            os.environ.pop("LEADFORGE_SEEN_DB", None)
+        else:
+            os.environ["LEADFORGE_SEEN_DB"] = old_seen
+
+
+def _run(profile, out_dir, http, log):
     http = http or Transport()
     hooks = plugins.load()
     ledger = None
@@ -168,7 +193,8 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
             return None
 
     firms = []
-    places = [(st, None) for st in profile["states"]] + [tuple(x) for x in profile.get("cities", [])]
+    city_states = {c[0] for c in profile.get("cities", [])}
+    places = [(st, None) for st in profile.get("states", []) if st not in city_states] + [tuple(x) for x in profile.get("cities", [])]
     try:
         for st, city in places:
             got = call(hunter.discover, st, tuple(profile.get("headcounts", hunter.HEADCOUNTS[3:])), profile.get("industry"),
@@ -178,7 +204,11 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
                 firms += got[0]
     except CapReached:
         pass
-    firms = [f for f in hooks["filter_firms"](firms, profile) if not hooks["already_seen"](f)]
+    uniq, doms = [], set()
+    for f in firms:                                  # a firm found by two searches is searched for people once
+        if f.domain and f.domain not in doms:
+            doms.add(f.domain); uniq.append(f)
+    firms = [f for f in hooks["filter_firms"](uniq, profile) if not hooks["already_seen"](f)]
     firms = _spread(firms, profile.get("max_firms", 20))
     svc = ALL[profile.get("people_service", "tavily")]
     finders = [ALL[s] for s in _as_list(profile.get("email_finder"))]
@@ -202,6 +232,7 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
                     p.evidence = " ".join(p.evidence.split())[:400]
                     row = as_dict(p)
                     row["state"] = f.state
+                    row["headcount"] = f.headcount        # the Hunter band the firm was found in, e.g. "201-500+"
                     row["confidence"] = p.extra.get("confidence", "check")
                     row["vet"] = p.extra.get("vet", "")
                     nm = split_name(p.name)

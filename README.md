@@ -42,7 +42,7 @@ Nothing is tied to one industry. A profile (JSON) sets who you look for:
 | `caps` | `{"hunter_discover": 5, "tavily": 50}` | **required** for every service the run uses; 0 = don't use |
 
 A profile with a missing cap, an unknown service or a missing key is refused before anything is spent.
-`keywords` (e.g. `["hvac"]`) and `cities` (e.g. `[["TX", "Dallas"]]`) narrow the company search further.
+`keywords` (e.g. `["hvac"]`) narrows the company search; `cities` (e.g. `[["TX", "Dallas"]]`) searches those cities instead of their whole state. A firm found twice is searched for people once.
 
 ## Several campaigns, one client
 
@@ -55,7 +55,10 @@ clients/acme/campaigns/hvac-email.json     {"extends": "../client.json", "indust
 ```
 
 `monthly_caps` + `ledger_dir` make every campaign and every run draw from one monthly ledger per service, so
-campaigns cannot drain a free tier between them (`ledger_dir/<YYYY-MM>.json` shows who used what).
+campaigns cannot drain a free tier between them (`ledger_dir/<YYYY-MM>.json` shows who used what). With a ledger, every
+service the run uses needs a monthly cap, and `monthly_caps` without `ledger_dir` is refused. Relative paths are read
+from the file that sets them. `exclude_companies` drops those companies (e.g. existing customers). The bake-off does
+not use the ledger: count its spend yourself.
 `email_finder` and `email_verifier` may be lists: finders are tried in order until one finds an address; the first
 verifier decides unless it answers "unknown". Each row carries a `confidence` and `vet` reason from the engine, so a
 reviewer can read only the rows marked `check`.

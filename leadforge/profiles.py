@@ -23,6 +23,9 @@ def load(path, _seen=None):
     _seen.add(path)
     with open(path) as f:
         prof = json.load(f)
+    for k in ("ledger_dir", "seen_db"):                 # relative paths belong to the file that set them
+        if prof.get(k) and not os.path.isabs(os.path.expanduser(prof[k])):
+            prof[k] = os.path.join(os.path.dirname(path), prof[k])
     own_name = prof.get("name")
     parent = prof.pop("extends", None)
     if parent:
