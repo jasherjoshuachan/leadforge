@@ -26,7 +26,7 @@ def discover(state, headcounts=("201-500", "501-1000", "1001-5000", "5001-10000"
         budget.spend("hunter_discover", 1, f"{state} {city or ''} {headcounts[0]}+")
     r = http.request("POST", url(API + "/discover", api_key=need("HUNTER_API_KEY")), body=body)
     firms = [Firm(name=c.get("organization") or "", domain=(c.get("domain") or "").lower(), state=state, city=city or "",
-                  headcount=headcounts[0] + ("+" if len(headcounts) > 1 else ""), industry=industry or "", source=NAME)
+                  headcount="|".join(headcounts), industry=industry or "", source=NAME)
              for c in r.get("data", [])]
     return firms, (r.get("meta") or {}).get("results")
 

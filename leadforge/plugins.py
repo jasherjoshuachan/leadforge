@@ -15,11 +15,25 @@ import re
 TITLE_WORDS = re.compile(r"\b(ceo|coo|cfo|president|founder|owner|principal|partner|managing director|chairman)\b", re.I)
 
 
+def company_norm(s):
+    """Lowercase, punctuation to spaces, common endings dropped: 'Example Holdings, Inc.' -> 'example holdings'."""
+    s = re.sub(r"[^a-z0-9]+", " ", (s or "").lower())
+    s = re.sub(r"\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|lp|llp|plc)\b", " ", s)
+    return " ".join(s.split())
+
+
 def basic_filter_firms(firms, profile):
     skip = [w.lower() for w in profile.get("skip_words", [])]
-    excl = [x.lower() for x in profile.get("exclude_companies", [])]
-    return [f for f in firms if f.domain and not any(w in f.name.lower() for w in skip)
-            and not any(x == f.name.lower() or x == f.domain.lower() or f.name.lower().startswith(x + " ") for x in excl)]
+    excl = [company_norm(x) for x in profile.get("exclude_companies", []) if company_norm(x)]
+    out = []
+    for f in firms:
+        n = company_norm(f.name)
+        if not f.domain or any(w in f.name.lower() for w in skip):
+            continue
+        if any(n == x or n.startswith(x + " ") or f.domain.lower() == x for x in excl):
+            continue
+        out.append(f)
+    return out
 
 
 def basic_vet_people(people, firm, profile):

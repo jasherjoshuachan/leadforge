@@ -103,7 +103,9 @@ class RoundFour(unittest.TestCase):
     def test_exclude_companies(self):
         from leadforge.models import Firm
         from leadforge import plugins
-        got = plugins.basic_filter_firms([Firm("Example Holdings", "ex.example"), Firm("Acme", "acme.example")], {"exclude_companies": ["Example Holdings"]})
+        firms = [Firm("Example Holdings", "ex.example"), Firm("Example Holdings, Inc.", "ex2.example"),
+                 Firm("Example Holdings LLC", "ex3.example"), Firm("Acme", "acme.example")]
+        got = plugins.basic_filter_firms(firms, {"exclude_companies": ["Example Holdings"]})
         self.assertEqual([f.name for f in got], ["Acme"])
 
     def test_seen_db_restored(self):
