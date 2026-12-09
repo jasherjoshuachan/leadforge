@@ -22,7 +22,8 @@ def people(firm_name, titles=TITLES, http=None, budget=None):
         if "linkedin.com/in/" not in link:
             continue
         title = it.get("title", "").replace(" | LinkedIn", "").replace(" - LinkedIn", "")
-        out.append(Person(name=title.split(" - ")[0].strip(), firm=firm_name, linkedin=link.split("?")[0],
+        parts = [x.strip() for x in title.split(" - ")]
+        out.append(Person(name=parts[0], firm=firm_name, title=parts[1] if len(parts) > 2 else "", linkedin=link.split("?")[0],
                           evidence=(title + " | " + it.get("snippet", ""))[:500], source=NAME))
     return out
 

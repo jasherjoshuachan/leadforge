@@ -25,10 +25,12 @@ def find_email(first, last, domain, http=None, budget=None, wait=90):
         items = r.get("items") or []
         it = items[0] if items else {}
         st = it.get("status", "")
-        if st in ("DEBITED", "FOUND", "NOT_FOUND", "DEBITED_NOT_FOUND", "BAD_INPUT", "INSUFFICIENT_FUNDS", "ABORTED"):
+        if st in ("DEBITED", "NOT_FOUND", "DEBITED_NOT_FOUND", "BAD_INPUT", "INSUFFICIENT_FUNDS", "ABORTED"):
             emails = ((it.get("results") or {}).get("emails")) or []
             if emails:
                 e = emails[0]
                 return EmailFind(e.get("email"), {"ultra_sure": 1.0, "sure": 0.9, "probable": 0.6}.get(e.get("certainty"), 0.4), "found", NAME, 1, e.get("certainty", ""))
+            if st in ("BAD_INPUT", "INSUFFICIENT_FUNDS", "ABORTED"):
+                return EmailFind(None, None, "error", NAME, 1, st)
             return EmailFind(None, None, "not_found", NAME, 1, st)
     return EmailFind(None, None, "pending", NAME, 1, "timeout")

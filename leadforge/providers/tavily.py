@@ -23,7 +23,8 @@ def people(firm_name, titles=TITLES, http=None, budget=None):
             continue
         content = x.get("content") or ""
         name = content.split("\n")[0].lstrip("# ").strip() if content.startswith("#") else x.get("title", "").split(" - ")[0].strip()
-        out.append(Person(name=name, firm=firm_name, linkedin=link.split("?")[0],
+        parts = [p.strip() for p in x.get("title", "").replace(" | LinkedIn", "").split(" - ")]
+        out.append(Person(name=name, firm=firm_name, title=parts[1] if len(parts) > 2 else "", linkedin=link.split("?")[0],
                           evidence=(x.get("title", "") + " | " + content)[:800], source=NAME))
     return out
 

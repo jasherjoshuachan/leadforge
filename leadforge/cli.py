@@ -7,6 +7,7 @@
 """
 import argparse
 import json
+import os
 import sys
 
 from . import pipeline, bakeoff
@@ -29,15 +30,26 @@ def cmd_providers(_):
 
 
 def cmd_run(a):
-    print(json.dumps(pipeline.run(json.load(open(a.profile)), a.out), indent=1))
+    with open(a.profile) as fh:
+        profile = json.load(fh)
+    try:
+        print(json.dumps(pipeline.run(profile, a.out), indent=1))
+    except pipeline.ProfileError as e:
+        sys.exit(f"profile problem, nothing was spent: {e}")
 
 
 def cmd_bakeoff(a):
     people = bakeoff.read_people(a.people)
     finders, verifiers = [x for x in a.finders.split(",") if x], [x for x in a.verifiers.split(",") if x]
-    caps = {s: a.cap for s in finders + verifiers} if a.cap else {}
-    sc, finds, checks, spend = bakeoff.run(people, finders, verifiers, budget=Budget(caps))
-    json.dump({"score": sc, "finds": finds, "checks": checks, "spend": spend}, open(a.out.rstrip("/") + "/bakeoff.json", "w"), indent=1)
+    bad = [s for s in finders if s not in ALL or "email_find" not in ALL[s].CAPABILITIES]
+    bad += [s for s in verifiers if s not in ALL or "email_verify" not in ALL[s].CAPABILITIES]
+    if bad:
+        sys.exit("not a finder/verifier: " + ", ".join(bad))
+    os.makedirs(a.out, exist_ok=True)
+    caps = {s: a.cap for s in finders + verifiers}
+    sc, finds, checks, spend = bakeoff.run(people, finders, verifiers, budget=Budget(caps, strict=True))
+    with open(os.path.join(a.out, "bakeoff.json"), "w") as fh:
+        json.dump({"score": sc, "finds": finds, "checks": checks, "spend": spend}, fh, indent=1)
     print(json.dumps(sc, indent=1))
 
 
@@ -52,7 +64,7 @@ def main(argv=None):
     sub.add_parser("providers").set_defaults(fn=cmd_providers)
     r = sub.add_parser("run"); r.add_argument("profile"); r.add_argument("out"); r.set_defaults(fn=cmd_run)
     b = sub.add_parser("bakeoff"); b.add_argument("people"); b.add_argument("out")
-    b.add_argument("--finders", default=""); b.add_argument("--verifiers", default=""); b.add_argument("--cap", type=float)
+    b.add_argument("--finders", default=""); b.add_argument("--verifiers", default=""); b.add_argument("--cap", type=float, required=True, help="calls allowed per service in this bake-off")
     b.set_defaults(fn=cmd_bakeoff)
     d = sub.add_parser("demo"); d.add_argument("out"); d.set_defaults(fn=cmd_demo)
     a = ap.parse_args(argv)

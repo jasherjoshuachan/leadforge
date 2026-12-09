@@ -31,4 +31,4 @@ def run_demo(out_dir):
     os.environ.setdefault("HUNTER_API_KEY", "demo"); os.environ.setdefault("TAVILY_API_KEY", "demo")
     profile = {"states": ["TX"], "industry": "Real Estate", "people_service": "tavily", "per_firm": 2, "max_firms": 5,
                "skip_words": ["title"], "caps": {"tavily": 5, "hunter_discover": 2}}
-    return pipeline.run(profile, out_dir, http=FakeHTTP(), log=lambda *_: None)
+    return pipeline.run(profile, out_dir, http=FakeHTTP(), log=lambda *_: None, env_check=False)

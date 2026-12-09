@@ -7,6 +7,7 @@ Scores
 """
 import csv
 import json
+import os
 import random
 import string
 from collections import Counter, defaultdict
@@ -24,6 +25,10 @@ def run(people, finders, verifiers, budget=None, controls=2, seed=7, http=None, 
     http = http or Transport()
     budget = budget or Budget()
     rnd = random.Random(seed)
+    from .pipeline import KEYS
+    missing = [k for s in finders + verifiers for k in KEYS.get(s, ()) if not os.environ.get(k, "").strip()]
+    if missing and type(http) is Transport:          # check every key before the first paid call
+        raise ValueError("keys not set: " + ", ".join(missing))
     finds = []
     for p in people:
         for f in finders:
@@ -31,7 +36,7 @@ def run(people, finders, verifiers, budget=None, controls=2, seed=7, http=None, 
                 r = ALL[f].find_email(p["first"], p["last"], p["domain"], http=http, budget=budget)
             except CapReached as e:
                 r = None; log(f"cap: {e}")
-            except (HTTPError, KeyError, ValueError) as e:
+            except (HTTPError, KeyError, ValueError, OSError, AttributeError) as e:
                 r = None; log(f"{f} error: {str(e)[:120]}")
             finds.append({"person": f"{p['first']} {p['last']}", "domain": p["domain"], "finder": f,
                           "email": (r.email or "").lower() if r else "", "status": r.status if r else "error",
@@ -47,7 +52,7 @@ def run(people, finders, verifiers, budget=None, controls=2, seed=7, http=None, 
                 verdict, raw = r.verdict, r.raw_status
             except CapReached as ex:
                 verdict, raw = "skipped", str(ex)
-            except (HTTPError, KeyError, ValueError) as ex:
+            except (HTTPError, KeyError, ValueError, OSError, AttributeError) as ex:
                 verdict, raw = "error", str(ex)[:120]
             checks.append({"email": e, "control": e in ctrl, "verifier": v, "verdict": verdict, "raw": raw})
             log(f"{v:22} {e}: {verdict}")

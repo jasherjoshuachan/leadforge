@@ -1,7 +1,8 @@
 """Hard per-run caps. A call is refused BEFORE it is sent once its service's cap is used up.
 
-Caps live only in the run's config; nothing refills them. Every spend is logged so a run can
-report credits used against leads kept.
+strict=True (what `leadforge run` and `leadforge bakeoff` use): a service with no cap is refused, so
+forgetting a cap can never mean "unlimited". Caps live only in the run's config; nothing refills them.
+Every spend is logged so a run can report credits used against leads kept.
 """
 import json
 import time
@@ -13,13 +14,16 @@ class CapReached(Exception):
 
 
 class Budget:
-    def __init__(self, caps=None, log_path=None):
-        self.caps = dict(caps or {})          # {"serpapi": 40, "tavily": 100, ...}; missing = no cap
+    def __init__(self, caps=None, log_path=None, strict=False):
+        self.caps = dict(caps or {})          # {"serpapi": 40, "tavily": 100, ...}
+        self.strict = strict
         self.used = Counter()
         self.log_path = log_path
 
     def spend(self, service, units=1.0, what=""):
         cap = self.caps.get(service)
+        if cap is None and self.strict:
+            raise CapReached(f"{service}: no cap set for this run (set caps.{service}; 0 means do not use)")
         if cap is not None and self.used[service] + units > cap:
             raise CapReached(f"{service}: cap {cap} reached ({self.used[service]} used)")
         self.used[service] += units
@@ -33,6 +37,3 @@ class Budget:
 
     def report(self):
         return {s: {"used": self.used[s], "cap": self.caps.get(s)} for s in sorted(set(self.used) | set(self.caps))}
-
-
-UNLIMITED = Budget()

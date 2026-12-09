@@ -37,7 +37,7 @@ def find_email(first, last, domain, http=None, budget=None):
     d = r.get("data") or {}
     e = d.get("email")
     return EmailFind(email=e, confidence=(d.get("score") or 0) / 100 if e else None, status="found" if e else "not_found",
-                     source=NAME, credits=1, raw_status=str(d.get("verification", {}).get("status") or ""))
+                     source=NAME, credits=1, raw_status=str((d.get("verification") or {}).get("status") or ""))
 
 
 def verify(email, http=None, budget=None):

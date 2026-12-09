@@ -41,8 +41,8 @@ class BasicVetTest(unittest.TestCase):
         got = plugins.basic_vet_people(ppl, firm, {"per_firm": 2})
         self.assertEqual([p.name for p in got], ["A"])
 
-    def test_engine_absent_falls_back(self):
-        os.environ["LEADFORGE_ENGINE"] = "no_such_engine_pkg"
+    def test_engine_switched_off(self):
+        os.environ["LEADFORGE_ENGINE"] = "basic"
         try:
             h = plugins.load()
         finally:
@@ -53,7 +53,7 @@ class BasicVetTest(unittest.TestCase):
 
 class DemoTest(unittest.TestCase):
     def test_demo_runs_offline(self):
-        os.environ["LEADFORGE_ENGINE"] = "no_such_engine_pkg"
+        os.environ["LEADFORGE_ENGINE"] = "basic"
         try:
             with tempfile.TemporaryDirectory() as d:
                 r = run_demo(d)

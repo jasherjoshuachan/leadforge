@@ -37,7 +37,7 @@ class Transport:
                         return json.loads(raw)
                     except ValueError:
                         return {"_text": raw}
-            except urllib.error.HTTPError as e:
+            except urllib.error.HTTPError as e:  # noqa: PERF203
                 txt = e.read().decode(errors="replace")
                 if e.code in (429, 500, 502, 503, 504) and attempt < 2:
                     time.sleep(2 * (attempt + 1) * (5 if e.code == 429 else 1))
@@ -47,6 +47,11 @@ class Transport:
                 except ValueError:
                     pass
                 raise HTTPError(e.code, txt, url)
+            except (urllib.error.URLError, OSError) as e:      # DNS, refused, timeout: retry, then a redacted error
+                if attempt < 2:
+                    time.sleep(3 * (attempt + 1))
+                    continue
+                raise HTTPError(0, str(getattr(e, "reason", e)), url)
 
 
 def url(base, **params):

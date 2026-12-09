@@ -17,5 +17,6 @@ def verify(email, http=None, budget=None):
 
 
 def balance(http=None):
+    """Best effort: Kickbox documents the balance in the X-Balance header of verify responses."""
     http = http or Transport()
     return http.request("GET", url("https://api.kickbox.com/v2/balance", apikey=need("KICKBOX_API_KEY"))).get("balance")

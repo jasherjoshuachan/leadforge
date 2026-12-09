@@ -11,8 +11,9 @@ firms (Hunter Discover: state, size, industry)
   -> candidates.csv for a human to review
 ```
 
-Every run has hard per-service caps (`caps` in the profile). A call is refused *before* it is sent once its cap is
-used, nothing refills a cap mid-run, and every spend is logged to `spend.jsonl` so a run can report credits used
+Every run has hard per-service caps (`caps` in the profile), and a service without a cap is refused. A call is refused
+*before* it is sent once its cap is used, nothing refills a cap mid-run, one failed call never loses the run's rows,
+and every spend is logged to `spend.jsonl` so a run can report credits used
 against leads kept.
 
 ## Quick start
@@ -21,15 +22,35 @@ against leads kept.
 python3 -m leadforge demo /tmp/leadforge-demo          # no keys, no network: see what a run produces
 set -a; . ./my-keys.env; set +a                         # your own keys (see leadforge/keys.py for the names)
 python3 -m leadforge providers                          # which services have keys, and their balances
-python3 -m leadforge run examples/acme.json runs/first  # firms -> people -> candidates.csv
+python3 -m leadforge run examples/acme.json runs/first  # firms -> people -> candidates.csv (refused if a cap or key is missing)
 python3 -m leadforge bakeoff people.csv runs/bake --finders hunter,snov,skrapp --verifiers emailable,quickemailverification --cap 12
 ```
+
+## Change the target
+
+Nothing is tied to one industry. A profile (JSON) sets who you look for:
+
+| Key | Example | Meaning |
+|---|---|---|
+| `industry` | `"Real Estate"`, `"Construction"`, `"Hospital & Health Care"` | Hunter Discover industry name (null for any) |
+| `headcounts` | `["51-200", "201-500"]` | company size bands (Hunter's) |
+| `states` | `["TX", "FL"]` | US states searched, one Discover call each |
+| `titles_query` | `"CEO OR Owner OR \"Head of Operations\""` | the titles the people search asks for |
+| `skip_words` | `["franchise", "association"]` | company names to drop |
+| `people_service` | `"tavily"` or `"serpapi"` | who finds the people |
+| `email_finder`, `email_verifier` | `"snov"`, `"emailable"` | optional work email step |
+| `caps` | `{"hunter_discover": 5, "tavily": 50}` | **required** for every service the run uses; 0 = don't use |
+
+A profile with a missing cap, an unknown service or a missing key is refused before anything is spent.
+The basic vetting looks for common decision-maker words; an engine can define its own titles per client.
 
 ## Engine slots
 
 The steps that decide quality are plug-ins (`leadforge/plugins.py`): `filter_firms`, `vet_people`, `already_seen`,
 `rank_targets`. leadforge ships simple versions that run on their own; a private engine package can replace any of
-them. The simple vetting is deliberately basic: expect false matches.
+them. The simple vetting is deliberately basic: expect false matches. If an engine is installed but fails to import,
+the run stops instead of silently falling back (which would also switch dedupe off). `LEADFORGE_ENGINE=basic`
+forces the built-in steps.
 
 ## Services, measured
 
