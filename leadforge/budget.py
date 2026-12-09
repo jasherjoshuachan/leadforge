@@ -14,9 +14,12 @@ class CapReached(Exception):
 
 
 class Budget:
-    def __init__(self, caps=None, log_path=None, strict=False):
+    def __init__(self, caps=None, log_path=None, strict=False, ledger=None, monthly_caps=None, who=""):
         self.caps = dict(caps or {})          # {"serpapi": 40, "tavily": 100, ...}
         self.strict = strict
+        self.ledger = ledger                  # leadforge.ledger.Ledger shared across runs and campaigns, or None
+        self.monthly_caps = dict(monthly_caps or {})
+        self.who = who
         self.used = Counter()
         self.log_path = log_path
 
@@ -26,6 +29,10 @@ class Budget:
             raise CapReached(f"{service}: no cap set for this run (set caps.{service}; 0 means do not use)")
         if cap is not None and self.used[service] + units > cap:
             raise CapReached(f"{service}: cap {cap} reached ({self.used[service]} used)")
+        if self.ledger is not None:
+            ok, before = self.ledger.try_spend(service, units, self.monthly_caps.get(service), self.who)
+            if not ok:
+                raise CapReached(f"{service}: monthly cap {self.monthly_caps.get(service)} reached ({before} used this month, all campaigns)")
         self.used[service] += units
         if self.log_path:
             with open(self.log_path, "a") as f:

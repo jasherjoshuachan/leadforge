@@ -30,8 +30,8 @@ def cmd_providers(_):
 
 
 def cmd_run(a):
-    with open(a.profile) as fh:
-        profile = json.load(fh)
+    from .profiles import load
+    profile = load(a.profile)
     try:
         print(json.dumps(pipeline.run(profile, a.out), indent=1))
     except pipeline.ProfileError as e:

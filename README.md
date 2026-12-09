@@ -42,6 +42,23 @@ Nothing is tied to one industry. A profile (JSON) sets who you look for:
 | `caps` | `{"hunter_discover": 5, "tavily": 50}` | **required** for every service the run uses; 0 = don't use |
 
 A profile with a missing cap, an unknown service or a missing key is refused before anything is spent.
+`keywords` (e.g. `["hvac"]`) and `cities` (e.g. `[["TX", "Dallas"]]`) narrow the company search further.
+
+## Several campaigns, one client
+
+Keep one `client.json` with what every campaign shares, and one small file per campaign that `extends` it:
+
+```
+clients/acme/client.json            # seen database, excluded companies, monthly caps, ledger_dir
+clients/acme/campaigns/ceo-linkedin.json   {"extends": "../client.json", "industry": "Real Estate", ...}
+clients/acme/campaigns/hvac-email.json     {"extends": "../client.json", "industry": "Construction", "keywords": ["hvac"], ...}
+```
+
+`monthly_caps` + `ledger_dir` make every campaign and every run draw from one monthly ledger per service, so
+campaigns cannot drain a free tier between them (`ledger_dir/<YYYY-MM>.json` shows who used what).
+`email_finder` and `email_verifier` may be lists: finders are tried in order until one finds an address; the first
+verifier decides unless it answers "unknown". Each row carries a `confidence` and `vet` reason from the engine, so a
+reviewer can read only the rows marked `check`.
 The basic vetting looks for common decision-maker words; an engine can define its own titles per client.
 
 ## Engine slots

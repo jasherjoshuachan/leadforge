@@ -11,7 +11,7 @@ API = "https://api.hunter.io/v2"
 
 
 def discover(state, headcounts=("201-500", "501-1000", "1001-5000", "5001-10000", "10001+"), industry="Real Estate",
-             city=None, country="US", http=None, budget=None):
+             city=None, country="US", keywords=None, http=None, budget=None):
     """One call, up to 100 companies (the free plan has no paging). Free: logged at 0 units."""
     http = http or Transport()
     loc = {"country": country, "state": state}
@@ -20,6 +20,8 @@ def discover(state, headcounts=("201-500", "501-1000", "1001-5000", "5001-10000"
     body = {"headquarters_location": {"include": [loc]}, "headcount": list(headcounts)}
     if industry:
         body["industry"] = {"include": [industry]}
+    if keywords:
+        body["keywords"] = {"include": list(keywords)}
     if budget:
         budget.spend("hunter_discover", 1, f"{state} {city or ''} {headcounts[0]}+")
     r = http.request("POST", url(API + "/discover", api_key=need("HUNTER_API_KEY")), body=body)

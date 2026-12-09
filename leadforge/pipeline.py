@@ -20,7 +20,8 @@ from . import plugins
 
 ACRONYMS = {"ceo", "coo", "cfo", "cio", "evp", "svp", "vp"}
 SUFFIX_WORDS = {"jr", "sr", "ii", "iii", "iv", "md", "phd", "cpa", "mba", "esq", "pe", "cfa", "cpm", "ccim"}
-COLS = ["name", "title", "firm", "domain", "state", "linkedin", "email", "email_status", "email_verdict", "source", "evidence"]
+COLS = ["name", "title", "firm", "domain", "state", "linkedin", "email", "email_status", "email_verdict", "email_source",
+        "confidence", "vet", "source", "evidence"]
 KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "tavily": ("TAVILY_API_KEY",),
         "firecrawl": ("FIRECRAWL_API_KEY",), "snov": ("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET"), "skrapp": ("SKRAPP_API_KEY",),
         "tomba": ("TOMBA_API_KEY", "TOMBA_SECRET"), "icypeas": ("ICYPEAS_API_KEY",), "kickbox": ("KICKBOX_API_KEY",),
@@ -47,13 +48,16 @@ def split_name(name):
     return words[0], words[-1]
 
 
+def _as_list(v):
+    return [x for x in (v if isinstance(v, list) else [v]) if x]
+
+
 def check_profile(profile, env_check=True):
-    """Every service the profile will use must exist, do the job, have a cap, and (optionally) have its key."""
+    """Every service the profile will use must exist, do the job, have a cap, and (optionally) have its key.
+    email_finder / email_verifier may be one service or a list tried in order (a chain)."""
     uses = [("hunter_discover", "hunter", "firms"), ("people", profile.get("people_service", "tavily"), "people")]
-    if profile.get("email_finder"):
-        uses.append(("email_find", profile["email_finder"], "email_find"))
-    if profile.get("email_verifier"):
-        uses.append(("email_verify", profile["email_verifier"], "email_verify"))
+    uses += [("email_find", s, "email_find") for s in _as_list(profile.get("email_finder"))]
+    uses += [("email_verify", s, "email_verify") for s in _as_list(profile.get("email_verifier"))]
     caps = profile.get("caps") or {}
     problems = []
     if not isinstance(profile.get("states"), list) or not profile["states"]:
@@ -75,12 +79,79 @@ def check_profile(profile, env_check=True):
         raise ProfileError("; ".join(problems))
 
 
+def _spread(firms, limit):
+    """Take firms round-robin by state, so one big state cannot fill the whole run (10 Dec 2026: Texas took all 40)."""
+    by, order = {}, []
+    for f in firms:
+        if f.state not in by:
+            by[f.state] = []; order.append(f.state)
+        by[f.state].append(f)
+    out = []
+    while len(out) < limit and any(by.values()):
+        for st in order:
+            if by[st] and len(out) < limit:
+                out.append(by[st].pop(0))
+    return out
+
+
+def _email(row, nm, domain, finders, verifiers, capped, call):
+    """Finder chain: try each finder in order; an address the verifiers call undeliverable sends the chain on to the
+    next finder (10 Dec 2026: Skrapp's guesses failed 7 of 8 times). A capped service is skipped from then on.
+    Verifier chain: the first verifier decides unless it says unknown, then the next one is asked."""
+    row["email_status"] = "not_found"
+    tried = []
+    for fd in finders:
+        if fd.NAME in capped:
+            continue
+        e = call(fd.find_email, nm[0], nm[1], domain, soft_cap=True)
+        if e == "capped":
+            capped.add(fd.NAME)
+            continue
+        if not (e and e.email) or e.email.lower() in tried:
+            continue
+        tried.append(e.email.lower())
+        row["email"], row["email_status"], row["email_source"] = e.email, e.status, fd.NAME
+        _verify(row, verifiers, capped, call)
+        if row.get("email_verdict") != "undeliverable":
+            return
+    if not row.get("email"):
+        if finders and all(fd.NAME in capped for fd in finders):
+            row["email_status"] = "skipped (cap)"
+        return
+    if len(tried) > 1:
+        row["email_status"] = f"all {len(tried)} finds undeliverable"
+
+
+def _verify(row, verifiers, capped, call):
+    row["email_verdict"] = "unchecked"
+    for vf in verifiers:
+        if vf.NAME in capped:
+            row["email_verdict"] = "skipped (cap)"
+            continue
+        v = call(vf.verify, row["email"], soft_cap=True)
+        if v == "capped":
+            capped.add(vf.NAME)
+            row["email_verdict"] = "skipped (cap)"
+            continue
+        if v:
+            row["email_verdict"] = v.verdict
+            if v.verdict != "unknown":
+                break
+
+
 def run(profile, out_dir, http=None, log=print, env_check=True):
     check_profile(profile, env_check)
     os.makedirs(out_dir, exist_ok=True)
+    if profile.get("seen_db") and not os.environ.get("LEADFORGE_SEEN_DB"):
+        os.environ["LEADFORGE_SEEN_DB"] = profile["seen_db"]
     http = http or Transport()
     hooks = plugins.load()
-    budget = Budget(profile.get("caps"), log_path=os.path.join(out_dir, "spend.jsonl"), strict=True)
+    ledger = None
+    if profile.get("ledger_dir"):
+        from .ledger import Ledger
+        ledger = Ledger(profile["ledger_dir"])
+    budget = Budget(profile.get("caps"), log_path=os.path.join(out_dir, "spend.jsonl"), strict=True, ledger=ledger,
+                    monthly_caps=profile.get("monthly_caps"), who=profile.get("name", ""))
     errors = []
 
     def call(fn, *a, soft_cap=False, **kw):
@@ -97,21 +168,24 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
             return None
 
     firms = []
+    places = [(st, None) for st in profile["states"]] + [tuple(x) for x in profile.get("cities", [])]
     try:
-        for st in profile["states"]:
-            got = call(hunter.discover, st, tuple(profile.get("headcounts", hunter.HEADCOUNTS[3:])), profile.get("industry"))
+        for st, city in places:
+            got = call(hunter.discover, st, tuple(profile.get("headcounts", hunter.HEADCOUNTS[3:])), profile.get("industry"),
+                       city=city, keywords=profile.get("keywords"))
             if got:
-                log(f"{st}: {got[1]} firms, {len(got[0])} returned")
+                log(f"{st} {city or ''}: {got[1]} firms, {len(got[0])} returned")
                 firms += got[0]
     except CapReached:
         pass
-    firms = [f for f in hooks["filter_firms"](firms, profile) if not hooks["already_seen"](f)][: profile.get("max_firms", 20)]
+    firms = [f for f in hooks["filter_firms"](firms, profile) if not hooks["already_seen"](f)]
+    firms = _spread(firms, profile.get("max_firms", 20))
     svc = ALL[profile.get("people_service", "tavily")]
-    finder = ALL.get(profile.get("email_finder") or "")
-    verifier = ALL.get(profile.get("email_verifier") or "")
+    finders = [ALL[s] for s in _as_list(profile.get("email_finder"))]
+    verifiers = [ALL[s] for s in _as_list(profile.get("email_verifier"))]
     path = os.path.join(out_dir, "candidates.csv")
     n = 0
-    verifier_capped = False
+    capped = set()
     with open(path, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=COLS, extrasaction="ignore")
         w.writeheader()
@@ -128,30 +202,19 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
                     p.evidence = " ".join(p.evidence.split())[:400]
                     row = as_dict(p)
                     row["state"] = f.state
+                    row["confidence"] = p.extra.get("confidence", "check")
+                    row["vet"] = p.extra.get("vet", "")
                     nm = split_name(p.name)
-                    if finder and nm:
-                        e = call(finder.find_email, nm[0], nm[1], f.domain, soft_cap=True)
-                        if e == "capped":
-                            row["email_status"] = "skipped (cap)"
-                            finder = None                      # stop calling it; keep finding people
-                        elif e:
-                            row["email"], row["email_status"] = e.email or "", e.status
-                            if e.email and verifier:
-                                v = call(verifier.verify, e.email, soft_cap=True)
-                                if v == "capped":
-                                    row["email_verdict"] = "skipped (cap)"
-                                    verifier, verifier_capped = None, True
-                                else:
-                                    row["email_verdict"] = v.verdict if v else "error"
-                            elif e.email and verifier_capped:
-                                row["email_verdict"] = "skipped (cap)"
+                    if finders and nm:
+                        _email(row, nm, f.domain, finders, verifiers, capped, call)
                     w.writerow(row)
                     fh.flush()
                     n += 1
         except CapReached:
             pass
     report = {"at": time.strftime("%Y-%m-%d %H:%M"), "engine": hooks["engine"] or "basic", "firms": len(firms),
-              "candidates": n, "errors": errors, "spend": budget.report(), "file": path}
+              "candidates": n, "errors": errors, "spend": budget.report(), "file": path,
+              "month": ledger.report() if ledger else None, "campaign": profile.get("name", "")}
     with open(os.path.join(out_dir, "report.json"), "w") as fh:
         json.dump(report, fh, indent=1)
     return report
