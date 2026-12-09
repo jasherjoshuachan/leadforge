@@ -53,7 +53,8 @@ class Transport:
                 # A timeout may mean the service got (and charged) the request: never resend it. Only DNS failures and
                 # refused connections, which never reached the service, are retried.
                 timed_out = isinstance(reason, (TimeoutError, socket.timeout)) or isinstance(e, (TimeoutError, socket.timeout))
-                if not timed_out and attempt < 2:
+                never_sent = isinstance(reason, (socket.gaierror, ConnectionRefusedError)) or isinstance(e, (socket.gaierror, ConnectionRefusedError))
+                if never_sent and attempt < 2:
                     time.sleep(3 * (attempt + 1))
                     continue
                 raise HTTPError(0, ("timeout: " if timed_out else "") + str(reason), url)

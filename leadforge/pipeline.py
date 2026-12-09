@@ -111,6 +111,7 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
     verifier = ALL.get(profile.get("email_verifier") or "")
     path = os.path.join(out_dir, "candidates.csv")
     n = 0
+    verifier_capped = False
     with open(path, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=COLS, extrasaction="ignore")
         w.writeheader()
@@ -139,9 +140,11 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
                                 v = call(verifier.verify, e.email, soft_cap=True)
                                 if v == "capped":
                                     row["email_verdict"] = "skipped (cap)"
-                                    verifier = None
+                                    verifier, verifier_capped = None, True
                                 else:
                                     row["email_verdict"] = v.verdict if v else "error"
+                            elif e.email and verifier_capped:
+                                row["email_verdict"] = "skipped (cap)"
                     w.writerow(row)
                     fh.flush()
                     n += 1
