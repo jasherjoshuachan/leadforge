@@ -38,6 +38,8 @@ def _title(t):
 def split_name(name):
     """'Jane Doe, CPA' -> ('Jane', 'Doe'); 'John Smith Jr.' -> ('John', 'Smith'); blank or one word -> None."""
     words = [w for w in re.split(r"\s+", (name or "").split(",")[0].strip()) if w]
+    while words and words[0].lower().strip(".") in ("dr", "mr", "mrs", "ms", "prof"):
+        words.pop(0)
     while len(words) > 2 and words[-1].lower().strip(".") in SUFFIX_WORDS:
         words.pop()
     if len(words) < 2:
@@ -54,6 +56,8 @@ def check_profile(profile, env_check=True):
         uses.append(("email_verify", profile["email_verifier"], "email_verify"))
     caps = profile.get("caps") or {}
     problems = []
+    if not isinstance(profile.get("states"), list) or not profile["states"]:
+        problems.append("states: give a non-empty list such as [\"TX\"]")
     for step, svc, cap in uses:
         if svc not in ALL:
             problems.append(f"{step}: unknown service '{svc}'")
@@ -79,11 +83,14 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
     budget = Budget(profile.get("caps"), log_path=os.path.join(out_dir, "spend.jsonl"), strict=True)
     errors = []
 
-    def call(fn, *a, **kw):
+    def call(fn, *a, soft_cap=False, **kw):
         try:
             return fn(*a, http=http, budget=budget, **kw)
         except CapReached as e:
-            log(str(e)); errors.append(str(e)); raise
+            log(str(e)); errors.append(str(e))
+            if soft_cap:
+                return "capped"
+            raise
         except (HTTPError, MissingKey, OSError, ValueError, KeyError, AttributeError) as e:
             msg = f"{getattr(fn, '__module__', '')}.{getattr(fn, '__name__', '')}: {str(e)[:160]}"
             log(msg); errors.append(msg)
@@ -122,12 +129,19 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
                     row["state"] = f.state
                     nm = split_name(p.name)
                     if finder and nm:
-                        e = call(finder.find_email, nm[0], nm[1], f.domain)
-                        if e:
+                        e = call(finder.find_email, nm[0], nm[1], f.domain, soft_cap=True)
+                        if e == "capped":
+                            row["email_status"] = "skipped (cap)"
+                            finder = None                      # stop calling it; keep finding people
+                        elif e:
                             row["email"], row["email_status"] = e.email or "", e.status
                             if e.email and verifier:
-                                v = call(verifier.verify, e.email)
-                                row["email_verdict"] = v.verdict if v else "error"
+                                v = call(verifier.verify, e.email, soft_cap=True)
+                                if v == "capped":
+                                    row["email_verdict"] = "skipped (cap)"
+                                    verifier = None
+                                else:
+                                    row["email_verdict"] = v.verdict if v else "error"
                     w.writerow(row)
                     fh.flush()
                     n += 1

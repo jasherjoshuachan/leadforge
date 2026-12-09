@@ -14,7 +14,7 @@ def verify(email, http=None, budget=None):
         budget.spend(NAME, 1, email)
     for _ in range(4):                     # HTTP 249: "still verifying, try again" comes back with no state
         r = http.request("GET", url("https://api.emailable.com/v1/verify", email=email, api_key=need("EMAILABLE_API_KEY")), timeout=90)
-        if r.get("state") or "try again" not in str(r.get("message", "")).lower():
+        if r.get("state"):
             break
         time.sleep(10)
     s = r.get("state") or "unknown"

@@ -28,7 +28,8 @@ def run(people, finders, verifiers, budget=None, controls=2, seed=7, http=None, 
     from .pipeline import KEYS
     missing = [k for s in finders + verifiers for k in KEYS.get(s, ()) if not os.environ.get(k, "").strip()]
     if missing and type(http) is Transport:          # check every key before the first paid call
-        raise ValueError("keys not set: " + ", ".join(missing))
+        from .keys import MissingKey
+        raise MissingKey(", ".join(missing))
     finds = []
     for p in people:
         for f in finders:

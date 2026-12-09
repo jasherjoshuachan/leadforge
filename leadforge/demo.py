@@ -28,7 +28,13 @@ class FakeHTTP(Transport):
 
 def run_demo(out_dir):
     import os
-    os.environ.setdefault("HUNTER_API_KEY", "demo"); os.environ.setdefault("TAVILY_API_KEY", "demo")
+    added = [k for k in ("HUNTER_API_KEY", "TAVILY_API_KEY") if k not in os.environ]
+    for k in added:
+        os.environ[k] = "demo"
     profile = {"states": ["TX"], "industry": "Real Estate", "people_service": "tavily", "per_firm": 2, "max_firms": 5,
                "skip_words": ["title"], "caps": {"tavily": 5, "hunter_discover": 2}}
-    return pipeline.run(profile, out_dir, http=FakeHTTP(), log=lambda *_: None, env_check=False)
+    try:
+        return pipeline.run(profile, out_dir, http=FakeHTTP(), log=lambda *_: None, env_check=False)
+    finally:
+        for k in added:
+            del os.environ[k]

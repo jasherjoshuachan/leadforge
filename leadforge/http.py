@@ -1,5 +1,6 @@
 """One small HTTP helper: JSON in, JSON out, retries on 429/5xx, never prints a key."""
 import json
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -47,11 +48,15 @@ class Transport:
                 except ValueError:
                     pass
                 raise HTTPError(e.code, txt, url)
-            except (urllib.error.URLError, OSError) as e:      # DNS, refused, timeout: retry, then a redacted error
-                if attempt < 2:
+            except (urllib.error.URLError, OSError) as e:
+                reason = getattr(e, "reason", e)
+                # A timeout may mean the service got (and charged) the request: never resend it. Only DNS failures and
+                # refused connections, which never reached the service, are retried.
+                timed_out = isinstance(reason, (TimeoutError, socket.timeout)) or isinstance(e, (TimeoutError, socket.timeout))
+                if not timed_out and attempt < 2:
                     time.sleep(3 * (attempt + 1))
                     continue
-                raise HTTPError(0, str(getattr(e, "reason", e)), url)
+                raise HTTPError(0, ("timeout: " if timed_out else "") + str(reason), url)
 
 
 def url(base, **params):

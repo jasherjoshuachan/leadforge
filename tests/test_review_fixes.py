@@ -56,16 +56,16 @@ class OneErrorDoesNotLoseTheRun(unittest.TestCase):
                 if "tavily" in url and "Northwind" in (body or {}).get("query", ""):
                     raise HTTPError(432, "plan limit", url)
                 return super().request(method, url, headers, body, form, timeout)
-        os.environ["LEADFORGE_ENGINE"] = "basic"
+        env = dict(os.environ)
+        os.environ.update(LEADFORGE_ENGINE="basic", TAVILY_API_KEY="x", HUNTER_API_KEY="x")
         try:
             with tempfile.TemporaryDirectory() as d:
                 profile = {"states": ["TX"], "industry": "Real Estate", "people_service": "tavily", "per_firm": 2, "max_firms": 5,
                            "skip_words": ["title"], "caps": {"tavily": 5, "hunter_discover": 2}}
-                os.environ.setdefault("TAVILY_API_KEY", "x"); os.environ.setdefault("HUNTER_API_KEY", "x")
                 r = pipeline.run(profile, d, http=Flaky(), log=lambda *_: None, env_check=False)
                 rows = open(r["file"]).read()
         finally:
-            del os.environ["LEADFORGE_ENGINE"]
+            os.environ.clear(); os.environ.update(env)
         self.assertIn("Jane Doe", rows)
         self.assertEqual(len(r["errors"]), 1)
         self.assertIn("Ceo", rows.title())
@@ -96,3 +96,54 @@ class EngineLoading(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundTwo(unittest.TestCase):
+    def setUp(self):
+        self._env = dict(os.environ)
+
+    def tearDown(self):
+        os.environ.clear(); os.environ.update(self._env)
+
+    def test_email_cap_keeps_the_row_and_the_run(self):
+        from leadforge.models import EmailFind
+
+        class WithEmail(FakeHTTP):
+            def request(self, method, url, headers=None, body=None, form=False, timeout=60):
+                if "email-finder" in url:
+                    return {"data": {"email": "jane@acme-realty.example", "score": 90}}
+                return super().request(method, url, headers, body, form, timeout)
+        os.environ.update(LEADFORGE_ENGINE="basic", TAVILY_API_KEY="x", HUNTER_API_KEY="x", EMAILABLE_API_KEY="x")
+        with tempfile.TemporaryDirectory() as d:
+            profile = {"states": ["TX"], "industry": "Real Estate", "people_service": "tavily", "per_firm": 2, "max_firms": 5,
+                       "skip_words": ["title"], "email_finder": "hunter", "email_verifier": "emailable",
+                       "caps": {"tavily": 5, "hunter_discover": 2, "hunter": 1, "emailable": 0}}
+            r = pipeline.run(profile, d, http=WithEmail(), log=lambda *_: None, env_check=False)
+            rows = open(r["file"]).read()
+        self.assertEqual(r["candidates"], 2)                        # Ana Lee still searched after the caps ran out
+        self.assertIn("jane@acme-realty.example", rows)            # the paid email is kept
+        self.assertIn("skipped (cap)", rows)
+
+    def test_timeout_is_not_resent(self):
+        import socket
+        import urllib.request
+        calls = []
+
+        def boom(*a, **k):
+            calls.append(1)
+            raise socket.timeout("timed out")
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = boom
+        try:
+            with self.assertRaises(HTTPError):
+                Transport().request("GET", "https://example.invalid/x?api_key=SECRET")
+        finally:
+            urllib.request.urlopen = orig
+        self.assertEqual(len(calls), 1)
+
+    def test_states_required(self):
+        with self.assertRaises(pipeline.ProfileError):
+            pipeline.check_profile({"people_service": "tavily", "caps": {"hunter_discover": 1, "tavily": 1}}, env_check=False)
+
+    def test_dr_prefix(self):
+        self.assertEqual(pipeline.split_name("Dr. Jane Doe"), ("Jane", "Doe"))
