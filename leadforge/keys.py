@@ -1,0 +1,34 @@
+"""Bring your own keys: every service reads its key from an environment variable.
+
+    LEADFORGE env names                     service
+    HUNTER_API_KEY                          Hunter (Discover, Domain Search, Finder, Verifier)
+    SERPAPI_API_KEY                         SerpApi (Google search)
+    TAVILY_API_KEY                          Tavily (search)
+    FIRECRAWL_API_KEY                       Firecrawl (page reading)
+    SNOV_CLIENT_ID, SNOV_CLIENT_SECRET      Snov.io
+    SKRAPP_API_KEY                          Skrapp
+    TOMBA_API_KEY, TOMBA_SECRET             Tomba
+    ICYPEAS_API_KEY                         Icypeas
+    KICKBOX_API_KEY                         Kickbox
+    EMAILABLE_API_KEY                       Emailable
+    QUICKEMAILVERIFICATION_API_KEY          QuickEmailVerification
+
+`leadforge providers` lists which ones are set. Load a private file with `set -a; . ./my.env; set +a`.
+"""
+import os
+
+
+class MissingKey(Exception):
+    pass
+
+
+def need(*names):
+    vals = [os.environ.get(n, "").strip().strip("'\"") for n in names]
+    missing = [n for n, v in zip(names, vals) if not v]
+    if missing:
+        raise MissingKey("set " + ", ".join(missing))
+    return vals if len(vals) > 1 else vals[0]
+
+
+def have(*names):
+    return all(os.environ.get(n, "").strip() for n in names)

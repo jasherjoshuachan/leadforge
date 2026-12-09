@@ -1,0 +1,17 @@
+"""Service connectors. Each one is a thin wrapper around one public API and declares what it can do:
+
+    firms        find companies by place, size and industry
+    people       find people (LinkedIn profile URLs plus the text around them)
+    email_find   find a work email from name + company domain
+    email_verify check whether an address accepts mail
+    page         read a web page as text
+"""
+from . import (hunter, serpapi, tavily, firecrawl, snov, skrapp, tomba, icypeas,
+               kickbox, emailable, quickemailverification)
+
+ALL = {m.NAME: m for m in (hunter, serpapi, tavily, firecrawl, snov, skrapp, tomba, icypeas,
+                           kickbox, emailable, quickemailverification)}
+
+
+def by_capability(cap):
+    return [m for m in ALL.values() if cap in m.CAPABILITIES]

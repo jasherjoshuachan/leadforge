@@ -1,0 +1,9 @@
+[project]
+name = "leadforge"
+version = "0.1.0"
+description = "Find decision makers at target companies with the free tiers of public data services. Bring your own keys."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+[project.scripts]
+leadforge = "leadforge.cli:main"

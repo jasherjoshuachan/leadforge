@@ -1,0 +1,12 @@
+{
+  "industry": "Real Estate",
+  "headcounts": ["201-500", "501-1000", "1001-5000", "5001-10000", "10001+"],
+  "states": ["AZ"],
+  "people_service": "tavily",
+  "per_firm": 2,
+  "max_firms": 10,
+  "caps": {"hunter_discover": 2, "tavily": 10},
+  "skip_words": ["title", "escrow", "association", "insurance"],
+  "email_finder": null,
+  "email_verifier": null
+}
