@@ -18,7 +18,7 @@ def search(q, http=None):
 
 
 # Bing (what usually answers through SearXNG) mostly ignores Google's site: operator and long OR lists: with the serpapi
-# query it returned unrelated pages (Canva "banners" for "Banner Property Management"). Two plain queries found 4x more
+# query it returned unrelated pages (design-template sites for a firm named like a common word). Two plain queries found 4x more
 # real bosses in a 10 Dec 2026 comparison. Each query is one unit of the cap.
 QUERIES = ('"{firm}" CEO OR President OR Owner OR Founder linkedin', 'linkedin.com/in "{firm}" president')
 
