@@ -5,6 +5,7 @@ LEADFORGE_ENGINE (default: leadforge_engine) is importable, its functions replac
     vet_people(people, firm, profile)   -> people who really hold a decision-maker role at that firm
     already_seen(person_or_firm)        -> True if this lead was contacted before (dedupe)
     rank_targets(results, profile)      -> ordered list of states/sources to spend on next
+    PROVIDERS (a tuple of modules)      -> extra services (NAME, CAPABILITIES, functions), added to providers.ALL
 
 An engine may provide any subset; the rest fall back to the basics.
 """
@@ -72,5 +73,8 @@ def load():
     for k in ("filter_firms", "vet_people", "already_seen", "rank_targets"):
         if hasattr(mod, k):
             hooks[k] = getattr(mod, k)
+    from .providers import ALL                     # an engine may add services of its own (never replace a built-in one)
+    for p in getattr(mod, "PROVIDERS", ()):
+        ALL.setdefault(p.NAME, p)
     hooks["engine"] = name
     return hooks

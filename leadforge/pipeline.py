@@ -154,6 +154,7 @@ def _verify(row, verifiers, capped, call):
 
 
 def run(profile, out_dir, http=None, log=print, env_check=True):
+    plugins.load()                                   # first, so services an engine adds are known to the profile check
     check_profile(profile, env_check)
     os.makedirs(out_dir, exist_ok=True)
     old_seen = os.environ.get("LEADFORGE_SEEN_DB")
