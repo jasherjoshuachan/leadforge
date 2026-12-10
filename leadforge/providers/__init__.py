@@ -6,10 +6,10 @@
     email_verify check whether an address accepts mail
     page         read a web page as text
 """
-from . import (hunter, serpapi, tavily, firecrawl, snov, skrapp, tomba, icypeas,
+from . import (hunter, serpapi, searxng, tavily, firecrawl, snov, skrapp, tomba, icypeas,
                kickbox, emailable, quickemailverification)
 
-ALL = {m.NAME: m for m in (hunter, serpapi, tavily, firecrawl, snov, skrapp, tomba, icypeas,
+ALL = {m.NAME: m for m in (hunter, serpapi, searxng, tavily, firecrawl, snov, skrapp, tomba, icypeas,
                            kickbox, emailable, quickemailverification)}
 
 
