@@ -14,12 +14,13 @@ class CapReached(Exception):
 
 
 class Budget:
-    def __init__(self, caps=None, log_path=None, strict=False, ledger=None, monthly_caps=None, who=""):
+    def __init__(self, caps=None, log_path=None, strict=False, ledger=None, monthly_caps=None, who="", share=None):
         self.caps = dict(caps or {})          # {"serpapi": 40, "tavily": 100, ...}
         self.strict = strict
         self.ledger = ledger                  # leadforge.ledger.Ledger shared across runs and campaigns, or None
         self.monthly_caps = dict(monthly_caps or {})
         self.who = who
+        self.share = None if share is None else dict(share)   # this campaign's part of the month; a service not in it gets 0
         self.used = Counter()
         self.log_path = log_path
 
@@ -30,7 +31,10 @@ class Budget:
         if cap is not None and self.used[service] + units > cap:
             raise CapReached(f"{service}: cap {cap} reached ({self.used[service]} used)")
         if self.ledger is not None:
-            ok, before = self.ledger.try_spend(service, units, self.monthly_caps.get(service), self.who)
+            mine = None if self.share is None else float(self.share.get(service, 0))
+            ok, before = self.ledger.try_spend(service, units, self.monthly_caps.get(service), self.who, who_cap=mine)
+            if not ok and getattr(self.ledger, "last_refusal", None) == "share":
+                raise CapReached(f"{service}: {self.who}'s share of the month ({mine:g}) reached ({before:g} used by it)")
             if not ok:
                 raise CapReached(f"{service}: monthly cap {self.monthly_caps.get(service)} reached ({before} used this month, all campaigns)")
         self.used[service] += units

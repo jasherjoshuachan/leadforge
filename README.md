@@ -57,7 +57,10 @@ clients/acme/campaigns/hvac-email.json     {"extends": "../client.json", "indust
 `monthly_caps` + `ledger_dir` make every campaign and every run draw from one monthly ledger per service, so
 campaigns cannot drain a free tier between them (`ledger_dir/<YYYY-MM>.json` shows who used what). With a ledger, every
 service the run uses needs a monthly cap, and `monthly_caps` without `ledger_dir` is refused. Relative paths are read
-from the file that sets them. `exclude_companies` drops those companies (e.g. existing customers). The bake-off does
+from the file that sets them. `monthly_share` splits a month between campaigns, e.g.
+`{"2027-01": {"campaign-a": {"tavily": 500}, "campaign-b": {"tavily": 300}}}` in the client file: a campaign stops at
+its own part even while the month has room, a service missing from its row gets nothing, a month or campaign with no
+row is refused (never unlimited), and shares that add up to more than the monthly cap are refused. `exclude_companies` drops those companies (e.g. existing customers). The bake-off does
 not use the ledger: count its spend yourself.
 `email_finder` and `email_verifier` may be lists: finders are tried in order until one finds an address; the first
 verifier decides unless it answers "unknown". Each row carries a `confidence` and `vet` reason from the engine, so a
