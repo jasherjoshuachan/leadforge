@@ -62,6 +62,20 @@ def check_profile(profile, env_check=True):
     problems = []
     if profile.get("monthly_caps") and not profile.get("ledger_dir"):
         problems.append("monthly_caps needs ledger_dir (where the month's totals are kept)")
+    if profile.get("monthly_share") and not profile.get("ledger_dir"):
+        problems.append("monthly_share needs ledger_dir (where each campaign's part of the month is counted)")
+    for month, rows in (profile.get("monthly_share") or {}).items():
+        for svc in set().union(*[set(r) for r in rows.values()]) if rows else ():
+            total = sum(float(r.get(svc, 0)) for r in rows.values())
+            cap = (profile.get("monthly_caps") or {}).get(svc)
+            if cap is not None and total > cap:
+                problems.append(f"monthly_share {month}: '{svc}' shares add up to {total:g}, over its monthly cap {cap}")
+    if profile.get("monthly_share"):
+        import time
+        try:
+            share_for(profile, time.strftime("%Y-%m"))
+        except ProfileError as e:
+            problems.append(str(e))
     for c in profile.get("cities", []):
         if not (isinstance(c, list) and len(c) == 2):
             problems.append(f"cities: each entry is [\"TX\", \"Dallas\"], not {c!r}")
@@ -84,6 +98,20 @@ def check_profile(profile, env_check=True):
                 problems.append(f"{step}: key not set ({', '.join(missing)})")
     if problems:
         raise ProfileError("; ".join(problems))
+
+
+def share_for(profile, month):
+    """This campaign's part of the month from `monthly_share` {"YYYY-MM": {campaign: {service: units}}}, or None when the
+    profile sets no split. A split that has no row for this month or this campaign is an error, never "unlimited"."""
+    table = profile.get("monthly_share")
+    if not table:
+        return None
+    if month not in table:
+        raise ProfileError(f"monthly_share has no split for {month}: add one before spending this month")
+    by = table[month]
+    if profile.get("name") not in by:
+        raise ProfileError(f"monthly_share {month} has no row for campaign '{profile.get('name')}' (give it {{}} to spend nothing)")
+    return by[profile["name"]]
 
 
 def _spread(firms, limit):
@@ -177,7 +205,8 @@ def _run(profile, out_dir, http, log):
         from .ledger import Ledger
         ledger = Ledger(profile["ledger_dir"])
     budget = Budget(profile.get("caps"), log_path=os.path.join(out_dir, "spend.jsonl"), strict=True, ledger=ledger,
-                    monthly_caps=profile.get("monthly_caps"), who=profile.get("name", ""))
+                    monthly_caps=profile.get("monthly_caps"), who=profile.get("name", ""),
+                    share=share_for(profile, ledger.month) if ledger else None)
     errors = []
 
     def call(fn, *a, soft_cap=False, **kw):
