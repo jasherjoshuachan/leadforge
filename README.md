@@ -62,6 +62,10 @@ from the file that sets them. `monthly_share` splits a month between campaigns, 
 its own part even while the month has room, a service missing from its row gets nothing, a month or campaign with no
 row is refused (never unlimited), and shares that add up to more than the monthly cap are refused. `exclude_companies` drops those companies (e.g. existing customers). The bake-off does
 not use the ledger: count its spend yourself.
+`searxng` is a free people search through your own SearXNG relay (`SEARXNG_URL`, json format on). Measured 10 Dec 2026 on
+20 real-estate firms against serpapi (Google): it found a decision-maker at 8 firms where serpapi found one at 13, and
+8 usable leads against 19 (2 per firm). Google, DuckDuckGo, Brave and Qwant blocked a home connection at once; Bing and
+Yahoo answered. Use it as a first pass in front of serpapi, not instead of it.
 `email_finder` and `email_verifier` may be lists: finders are tried in order until one finds an address; the first
 verifier decides unless it answers "unknown". Each row carries a `confidence` and `vet` reason from the engine, so a
 reviewer can read only the rows marked `check`.
