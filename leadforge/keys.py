@@ -3,6 +3,7 @@
     LEADFORGE env names                     service
     HUNTER_API_KEY                          Hunter (Discover, Domain Search, Finder, Verifier)
     SERPAPI_API_KEY                         SerpApi (Google search)
+    SEARXNG_URL                             your own SearXNG relay, e.g. http://127.0.0.1:8888 (no key)
     TAVILY_API_KEY                          Tavily (search)
     FIRECRAWL_API_KEY                       Firecrawl (page reading)
     SNOV_CLIENT_ID, SNOV_CLIENT_SECRET      Snov.io

@@ -15,6 +15,8 @@ class Fake:
         return {"results": [
             {"url": "https://www.linkedin.com/in/jane-roe?trk=x", "title": "Jane Roe - President - Example Holdings | LinkedIn", "content": "President at Example Holdings"},
             {"url": "https://www.linkedin.com/in/jane-roe", "title": "Jane Roe - President - Example Holdings | LinkedIn"},
+            {"url": "https://uk.linkedin.com/in/jane-roe/", "title": "Jane Roe - President - Example Holdings | LinkedIn"},
+            {"url": "http://linkedin.com/in/jane-roe#about", "title": "Jane Roe - President - Example Holdings | LinkedIn"},
             {"url": "https://www.canva.com/banners/", "title": "Banners"}]}
 
 
