@@ -1,0 +1,237 @@
+"""teampage: the firm's own website as a people source. Reads the home page, follows up to MAX_PAGES links that look like
+a team, leadership or about page (on the same site, allowed by its robots.txt), and keeps the names printed next to a
+decision-maker title. Each name is then looked up once on SearXNG for that person's public LinkedIn profile, because the
+lists this feeds are worked on LinkedIn. Standard library only; pages drawn by JavaScript stay unread.
+
+Costs: page reads are counted as `teampage` units, the profile lookups as `searxng` units (both need caps). Use it last in
+a people chain, for firms where a plain search found nobody: e.g. "people_service": ["searxng", "teampage"].
+"""
+import html
+import re
+import urllib.parse
+import urllib.robotparser
+
+from ..http import Transport, HTTPError
+from ..models import Person
+from . import searxng
+
+NAME = "teampage"
+CAPABILITIES = ("people",)
+NEEDS_DOMAIN = True                  # the pipeline passes domain= to people()
+ALSO_SPENDS = ("searxng",)           # the profile lookups; check_profile asks for this cap too
+MAX_PAGES = 3
+MAX_PEOPLE = 3
+PAGE_WORDS = re.compile(r"(leadership|our[-_ ]?team|the[-_ ]?team|team|executive|management|principals|our[-_ ]?people|"
+                        r"people|who[-_ ]?we[-_ ]?are|about[-_ ]?us|about|our[-_ ]?story|company)", re.I)
+TITLE = re.compile(r"\b(chief executive officer|ceo|president|founder|co-?founder|owner|principal|managing partner|"
+                   r"managing director|chairman|chairwoman|chair|chief operating officer|coo|chief financial officer|cfo)\b", re.I)
+NOT_TOP = re.compile(r"\b(vice|vp|assistant|associate|regional|district|area|division|branch|property manager|"
+                     r"community manager|leasing|marketing|sales|human resources|hr)\b", re.I)
+_WORD = r"[A-Z](?:[a-z]|['’][A-Z])[a-zA-Z'’\-]*"      # Abel, McKay, O'Neil; not an all-caps credential
+NAME_RE = re.compile(r"^(?:(?i:dr|mr|mrs|ms)\.?\s+)?(" + _WORD + r"(?:\s+[A-Z]\.?)?(?:\s+" + _WORD + r"){1,2})"
+                     r"(?:,?\s+(?i:jr|sr|ii|iii|iv)\.?"                         # Jr., III
+                     r"|,?\s+(?:[A-Z]{2,5})®?"                                  # CCIM, CPM®, with or without a comma
+                     r"|,\s*(?:Ph\.?\s?D|M\.?D|Esq|LEED AP|(?:[A-Z]\.){2,4}[A-Z]?)\.?®?)*$")  # Ph.D., M.D., R.P.A.
+# Any short credential after a name still leaves a name, else it stops counting and tips the page's layout vote. The layout
+# vote is a guess all the same; what makes a title count is the profile check in linkedin_for.
+NOT_NAME_WORDS = {"our", "team", "the", "about", "leadership", "contact", "us", "meet", "board", "company", "group", "homes",
+                  "properties", "management", "services", "executive", "officer", "president", "founder", "partner",
+                  "director", "read", "more", "view", "bio", "home", "news", "careers", "real", "estate", "llc", "inc",
+                  "key", "personnel", "principals", "officers", "staff", "sales", "manager", "managers", "leaders",
+                  "partners", "directors", "people", "get", "started", "learn", "investors", "portfolio", "community",
+                  "communities", "residents", "corporate", "senior", "firm", "office", "offices"}
+BIO = re.compile(r"\b(is|was|has|have|joined|serves|served|leads|led|oversees|brings)\b", re.I)    # a sentence, not a title
+ROLE_NOT_TOP = re.compile(r"(\b(vice|svp|evp|avp|assistant|associate|manager|regional|district|director of|head of|"
+                          r"product|project|leasing|marketing|sales|intern|staff|representative|advisor|adviser|"
+                          r"former|retired|emeritus|past|ex|to the|for the|"
+                          r"principal (?:engineer|architect|consultant|designer|scientist|analyst|planner|investigator))\b"
+                          r"|\bv\.?\s?p\b|['’]s\b)", re.I)     # a role that only mentions a top title ("Chief of Staff to the CEO")
+
+
+def _text(page):
+    page = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", page)
+    page = re.sub(r"(?i)<br\s*/?>|</(p|div|h\d|li|span|td|a|strong|b|em)>", "\n", page)
+    page = html.unescape(re.sub(r"<[^>]+>", " ", page))
+    return [" ".join(x.split()) for x in page.split("\n") if x.strip()]
+
+
+def _links(page, base):
+    host = re.sub(r"^www\.", "", urllib.parse.urlsplit(base).netloc.lower())
+    out = []
+    for href, label in re.findall(r'(?is)<a[^>]+href=["\']([^"\'#]+)["\'][^>]*>(.*?)</a>', page):
+        url = urllib.parse.urljoin(base, href.strip())
+        u = urllib.parse.urlsplit(url)
+        if u.scheme not in ("http", "https") or re.sub(r"^www\.", "", u.netloc.lower()) != host:
+            continue
+        label = " ".join(re.sub(r"<[^>]+>", " ", label).split())
+        if PAGE_WORDS.search(u.path) or PAGE_WORDS.search(label):
+            score = 0 if re.search(r"leader|team|executive|principal|people", u.path + " " + label, re.I) else 1
+            url = urllib.parse.urlunsplit((u.scheme, urllib.parse.urlsplit(base).netloc, u.path, "", ""))   # one form per page
+            out.append((score, url.rstrip("/")))
+    seen, ordered = set(), []
+    for _, url in sorted(out):
+        if url not in seen and url.rstrip("/") != base.rstrip("/"):
+            seen.add(url)
+            ordered.append(url)
+    return ordered
+
+
+def _is_name(s):
+    m = NAME_RE.match(s.strip())
+    if not m or len(s) > 40:
+        return None
+    if {w.lower().strip(".,") for w in s.split()} & NOT_NAME_WORDS:
+        return None
+    return m.group(1)
+
+
+def read_people(lines):
+    """(name, title) pairs from a page's text lines: 'Jane Roe, President', 'Jane Roe - CEO', or a name line followed
+    (or preceded) by a title line. Only top titles; vice presidents, regional and property managers are skipped."""
+    out, stacked = [], []
+    for i, ln in enumerate(lines):
+        if not TITLE.search(ln) or len(ln) > 80 or BIO.search(ln):
+            continue
+        m = re.match(r"^(.{3,40}?)\s*(?:,|\s[-–—|]\s)\s*(.+)$", ln)
+        if m and _is_name(m.group(1)) and TITLE.search(m.group(2)):
+            out.append((i, _is_name(m.group(1)), m.group(2).strip()))
+        else:
+            stacked.append(i)
+    # Name and title on separate lines: one page uses one layout, so pick it from the whole page (does a name sit above the
+    # titles, or below them?), pairing every title (vice presidents too) before the lower ones are dropped. Pairing title by
+    # title would hand a title-first page's titles to the previous card's name.
+    above = sum(1 for i in stacked if i > 0 and _is_name(lines[i - 1]))
+    below = sum(1 for i in stacked if i + 1 < len(lines) and _is_name(lines[i + 1]))
+    # an equal count says nothing (a heading that looks like a name sits above a title-first page's first title): skip
+    step = -1 if above > below else (1 if below > above else 0)
+    for i in (stacked if step else ()):
+        j = i + step
+        if 0 <= j < len(lines) and _is_name(lines[j]):
+            out.append((i, _is_name(lines[j]), lines[i].strip()))
+    out = [(n, t) for _, n, t in sorted(out) if not NOT_TOP.search(t)]     # page order
+    seen, uniq = set(), []
+    for n, t in out:
+        if n.lower() not in seen:
+            seen.add(n.lower())
+            uniq.append((n, t))
+    return uniq
+
+
+def _get(http, url):
+    try:
+        r = http.request("GET", url, headers={"Accept": "text/html"}, timeout=30)
+    except (HTTPError, OSError, ValueError):     # a dead site, a timeout, a page that is not UTF-8: no people from it
+        return ""
+    return r.get("_text", "") if isinstance(r, dict) else ""
+
+
+def _robots(http, base):
+    """The site's robots rules. No robots file (a 404 or other 4xx) allows all; a refused (401/403), failing (5xx) or
+    unreachable one disallows all, as the robots standard and Python's own parser do."""
+    rp = urllib.robotparser.RobotFileParser()
+    try:
+        r = http.request("GET", base + "/robots.txt", headers={"Accept": "text/plain"}, timeout=30)
+        text = r.get("_text", "") if isinstance(r, dict) else ""
+    except HTTPError as e:
+        if e.status in (401, 403) or not (400 <= int(e.status or 0) < 500):
+            rp.disallow_all = True
+        text = ""
+    except (OSError, ValueError):
+        rp.disallow_all = True
+        text = ""
+    rp.parse(text.splitlines())
+    return rp
+
+
+def profile_role(title, content):
+    """The person's own role from a LinkedIn search result: the middle of "Name - Role - Company | LinkedIn", the part before
+    " at " in "Name - Role at Company", or the "Role at Company" that opens the snippet. Never the rest of the snippet (a
+    company blurb saying "our founder" says nothing about this person). Empty when the result shows no role."""
+    m = re.match(r"\s*(?:Experience:\s*)?([^·|\n]{2,80}?\s+(?:at|@)\s+[^·|\n]{2,60}?)\s*(?:·|\||\.\s|\.?$)", content or "")
+    from_snippet = m.group(1).strip() if m and TITLE.search(m.group(1)) else ""
+    t = re.sub(r"\s*[|\-–—]\s*LinkedIn.*$", "", title or "", flags=re.I)
+    parts = [x.strip() for x in re.split(r"\s+[-–—|]\s+", t) if x.strip()]
+    if len(parts) >= 3:                    # keep the company, so role_at_firm can check it is this firm
+        role = parts[1] if re.search(r"\s(?:at|@)\s", parts[1]) else f"{parts[1]} at {parts[2]}"
+    else:
+        role = parts[1] if len(parts) == 2 and TITLE.search(parts[1]) else ""
+    if not role or "..." in role or "…" in role:          # a cut title ("Founder at The ..."): the snippet has it whole
+        role = from_snippet or role.replace("...", "").replace("…", "").strip()
+    return role
+
+
+def top_role(role):
+    return bool(role) and bool(TITLE.search(role)) and not ROLE_NOT_TOP.search(role)
+
+
+GENERIC_FIRM_WORDS = {"the", "a", "and", "of", "group", "company", "companies", "co", "management", "llc", "inc", "corp",
+                      "corporation", "properties", "property", "real", "estate", "partners", "holdings", "services", "lp", "ltd"}
+
+
+def role_at_firm(role, firm_name):
+    """(role without its organisation, ok). A role that names an organisation ("COO at X", "President, X") counts only when
+    X shares a distinctive word with the firm: a team page also lists people whose own role is at another company."""
+    m = (re.match(r"^(.*?)(?:\s+(?:at|@)\s+|,\s+(?=[A-Z0-9]))(.+)$", role)
+         or re.match(r"^(.*?\b(?:ceo|president|founder|owner|principal|chairman|chair|partner|coo|cfo))\s+of\s+(.+)$", role, re.I))
+    if not m or not TITLE.search(m.group(1)) or TITLE.search(m.group(2)) and not re.search(r"\s(?:at|@)\s", role):
+        return role, True                    # no organisation in it ("CEO, President" is two titles, not a company)
+    words = lambda x: {w for w in re.findall(r"[a-z0-9]+", x.lower()) if w not in GENERIC_FIRM_WORDS and len(w) > 1}
+    return m.group(1).strip(), bool(words(m.group(2)) & words(firm_name))
+
+
+def linkedin_for(name, firm_name, http=None, budget=None):
+    """One SearXNG search for this person's public LinkedIn profile, returned as (link, role, text). Kept only if the result
+    names the person AND the person's own role there (profile_role) is a top title with no lower word in it: the page's
+    name-title pairing is a layout guess, this is the independent check that drops a mispaired vice president or manager."""
+    if budget:
+        budget.spend(searxng.NAME, 1, "profile " + name)
+    last = name.split()[-1].lower()
+    for it in searxng.search(f'"{name}" {firm_name} linkedin', http).get("results", []):
+        link = re.sub(r"^https?://([a-z]{2,3}\.)?linkedin\.com", "https://www.linkedin.com", (it.get("url") or "").split("?")[0].rstrip("/"))
+        if "linkedin.com/in/" not in link or last not in (it.get("title") or "").lower():
+            continue
+        role, same_firm = role_at_firm(profile_role(it.get("title"), it.get("content")), firm_name)
+        if top_role(role) and same_firm:
+            return link, role, (it.get("title") or "") + " | " + (it.get("content") or "")
+        return "", "", ""                # this person's profile, but it does not confirm a top title
+    return "", "", ""
+
+
+def people(firm_name, titles=None, http=None, budget=None, domain=""):
+    """Decision-makers named on the firm's own site, each with a LinkedIn profile when one is found."""
+    if not domain:
+        return []
+    http = http or Transport()
+    base = "https://" + domain
+    if budget:
+        budget.spend(NAME, 1, "robots.txt " + domain)
+    rp = _robots(http, base)
+    if budget:
+        budget.spend(NAME, 1, "home " + domain)
+    if not rp.can_fetch("leadforge", base + "/"):
+        return []
+    home = _get(http, base)
+    if not home:
+        return []
+    pages = [(base, home)]
+    for url in _links(home, base)[:MAX_PAGES]:
+        if not rp.can_fetch("leadforge", url):
+            continue
+        if budget:
+            budget.spend(NAME, 1, url)
+        pages.append((url, _get(http, url)))
+    found, where = [], {}
+    for url, page in pages:
+        for n, t in read_people(_text(page)):
+            if n.lower() not in {x[0].lower() for x in found}:
+                found.append((n, t))
+                where[n] = url
+    out = []
+    for n, t in found[:MAX_PEOPLE]:
+        link, role, snippet = linkedin_for(n, firm_name, http, budget)
+        if not link:
+            continue
+        # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
+        out.append(Person(name=n, firm=firm_name, title=role, linkedin=link, source=NAME,
+                          evidence=f"{n} - {role} - {firm_name} (profile; team page {where[n]} reads: {t}) | {snippet}"[:500]))
+    return out

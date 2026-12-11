@@ -1,0 +1,214 @@
+import os
+import unittest
+from unittest import mock
+
+from leadforge import pipeline
+from leadforge.budget import Budget, CapReached
+from leadforge.http import HTTPError
+from leadforge.providers import ALL, teampage
+
+HOME = """<html><head><style>.x{}</style><script>var a = "Fake Person, President";</script></head><body>
+<nav><a href="/about-us/">About</a> <a href="https://www.example-builders.test/leadership">Our Leadership</a>
+<a href="/contact">Contact</a> <a href="https://elsewhere.test/team">Partner team</a></nav>
+<h1>Example Builders</h1></body></html>"""
+LEADERSHIP = """<div class="card"><h3>Jane Q. Roe</h3><p>President &amp; CEO</p></div>
+<div class="card"><h3>John Doe Jr.</h3><p>Founder</p></div>
+<div class="card"><h3>Mary Major</h3><p>Vice President, Marketing</p></div>
+<p>Sam Poe, Chief Financial Officer</p><p>Meet Our Team</p><p>President's Club</p>"""
+
+
+class Fake:
+    def __init__(self, robots="", pages=None):
+        self.urls, self.robots, self.pages = [], robots, pages or {}
+
+    def request(self, method, url, headers=None, body=None, form=False, timeout=60):
+        self.urls.append(url)
+        if url.endswith("/robots.txt"):
+            if self.robots is None:
+                raise HTTPError(404, "", url)
+            return {"_text": self.robots}
+        if "/search?" in url:
+            name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+            last = name.split()[-1]
+            return {"results": [
+                {"url": "https://www.linkedin.com/in/someone-else", "title": "Other Person - Builder | LinkedIn"},
+                {"url": f"https://uk.linkedin.com/in/{last.lower()}-1?trk=x", "title": f"{name} - Example Builders | LinkedIn",
+                 "content": "President at Example Builders"}]}
+        if url in self.pages:
+            return {"_text": self.pages[url]}
+        raise HTTPError(404, "", url)
+
+
+SITE = {"https://example-builders.test": HOME, "https://example-builders.test/leadership": LEADERSHIP,
+        "https://example-builders.test/about-us": "<p>About us</p>"}
+
+
+@mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888/"})
+class TeamPage(unittest.TestCase):
+    def test_registered_as_a_people_service_that_needs_the_domain(self):
+        self.assertIn("people", ALL["teampage"].CAPABILITIES)
+        self.assertTrue(teampage.NEEDS_DOMAIN)
+
+    def test_reads_top_titles_from_the_leadership_page_and_finds_their_profiles(self):
+        http = Fake(pages=SITE)
+        out = teampage.people("Example Builders", http=http, domain="example-builders.test")
+        self.assertEqual([p.name for p in out], ["Jane Q. Roe", "John Doe", "Sam Poe"])
+        self.assertEqual(out[0].title, "President")                         # the profile's role, not the page's guess
+        self.assertIn("President & CEO", out[0].evidence)
+        self.assertEqual(out[0].linkedin, "https://www.linkedin.com/in/roe-1")
+        self.assertIn("example-builders.test/leadership", out[0].evidence)
+        self.assertIn("Example Builders", out[0].evidence)
+        self.assertEqual(out[0].source, "teampage")
+        self.assertFalse(any("elsewhere.test" in u for u in http.urls))       # never leaves the firm's site
+        self.assertFalse(any("Fake" in u for u in http.urls))                # script text is not read
+
+    def test_vice_presidents_and_property_managers_are_skipped(self):
+        names = [n for n, _ in teampage.read_people(teampage._text(LEADERSHIP))]
+        self.assertNotIn("Mary Major", names)
+        self.assertNotIn("Richard Miles", names)
+        self.assertNotIn("Meet Our Team", names)
+        self.assertEqual(teampage.read_people(["Alan Abel", "Regional Property Manager", "Bea Bond", "President"]),
+                         [("Bea Bond", "President")])
+
+    def test_a_tied_layout_is_skipped_but_inline_titles_still_count(self):
+        # a heading that reads like a name above a title-first page: one name above and one below each title
+        lines = ["Westbrook Commons", "Vice President", "Alan Abel", "President", "Bea Bond", "Cal Cole, Founder"]
+        self.assertEqual(teampage.read_people(lines), [("Cal Cole", "Founder")])
+        lines = ["Westbrook Commons", "Vice President", "Alan Abel", "President", "Bea Bond, CPM", "Chief Operating Officer",
+                 "Cal Cole, CCIM"]
+        self.assertEqual(teampage.read_people(lines), [])
+
+    def test_prefixes_and_credentials_leave_the_bare_name(self):
+        for written in ("Dr. Cal Cole", "Mr. Cal Cole", "Cal Cole, CPM®", "Cal Cole, CRE", "Cal Cole, Ph.D.", "Cal Cole, R.P.A.",
+                        "Cal Cole CCIM", "Cal Cole, CPM, CCIM"):
+            self.assertEqual(teampage._is_name(written), "Cal Cole", written)
+        for heading in ("Key Personnel", "Sales Manager", "Corporate Officers", "Get Started"):
+            self.assertIsNone(teampage._is_name(heading), heading)
+        # so a section heading over a title-first page no longer tips its layout, whatever the last name carries
+        for last in ("Dr. Cal Cole", "Cal Cole, CPM®", "Cal Cole, Ph.D.", "Cal Cole, CRE"):
+            lines = ["Key Personnel", "Vice President", "Alan Abel", "President", "Bea Bond", "Founder", last]
+            self.assertEqual(teampage.read_people(lines), [("Bea Bond", "President"), ("Cal Cole", "Founder")], last)
+
+    def test_a_bio_sentence_is_not_a_title(self):
+        self.assertEqual(teampage.read_people(["Alan Abel", "Alan is President of a partner firm and leads its fund"]), [])
+
+    def test_the_profile_must_confirm_a_top_title(self):
+        # the page pairing is a guess; only the person's own role on the profile result counts, never a company blurb
+        for headline, content, kept in (
+                ("Alan Abel - Vice President - Example Builders | LinkedIn", "", False),
+                ("Alan Abel - Example Builders | LinkedIn", "", False),
+                ("Alan Abel - Property Manager - Example Builders | LinkedIn", "Owner and operator of 40 communities", False),
+                ("Alan Abel - Example Builders | LinkedIn", "Regional Manager at Example Builders. Our founder started", False),
+                ("Alan Abel - Example Builders | LinkedIn", "Director of Operations at Example Builders, reporting to the CEO", False),
+                ("Alan Abel - V.P. Operations - Example Builders | LinkedIn", "", False),
+                ("Alan Abel - Product Owner - Example Builders | LinkedIn", "", False),
+                ("Alan Abel - President - Example Builders | LinkedIn", "", True),
+                ("Alan Abel - President at Example Builders | LinkedIn", "", True),
+                ("Alan Abel - Example Builders | LinkedIn", "President at Example Builders · Experience", True)):
+            class OneProfile(Fake):
+                def request(self, method, url, **kw):
+                    if "/search?" in url:
+                        return {"results": [{"url": "https://www.linkedin.com/in/alan-abel", "title": headline, "content": content}]}
+                    return super().request(method, url, **kw)
+            link, role, _ = teampage.linkedin_for("Alan Abel", "Example Builders", http=OneProfile())
+            self.assertEqual(bool(link), kept, (headline, content))
+            if kept:
+                self.assertEqual(role, "President")
+
+    def test_title_first_pages_give_each_title_to_the_name_below_it(self):
+        lines = ["President", "Alan Abel", "Vice President", "Bea Bond", "Chief Financial Officer", "Cal Cole"]
+        self.assertEqual(teampage.read_people(lines), [("Alan Abel", "President"), ("Cal Cole", "Chief Financial Officer")])
+        self.assertEqual(teampage.read_people(["Vice President", "Alan Abel", "President", "Bea Bond"]),
+                         [("Bea Bond", "President")])
+        self.assertEqual(teampage.read_people(["Alan Abel", "President", "Bea Bond", "Vice President", "Cal Cole", "Founder"]),
+                         [("Alan Abel", "President"), ("Cal Cole", "Founder")])
+
+    def test_a_refused_or_failing_robots_file_disallows_everything(self):
+        for status in (401, 403, 500, 503):
+            class Refused(Fake):
+                def request(self, method, url, **kw):
+                    if url.endswith("/robots.txt"):
+                        self.urls.append(url)
+                        raise HTTPError(status, "", url)
+                    return super().request(method, url, **kw)
+            http = Refused(pages=SITE)
+            self.assertEqual(teampage.people("Example Builders", http=http, domain="example-builders.test"), [], status)
+            self.assertEqual(http.urls, ["https://example-builders.test/robots.txt"])
+
+        class Unreachable(Fake):
+            def request(self, method, url, **kw):
+                raise OSError("timed out")
+        self.assertEqual(teampage.people("Example Builders", http=Unreachable(pages=SITE), domain="example-builders.test"), [])
+
+    def test_robots_txt_is_respected(self):
+        http = Fake(robots="User-agent: *\nDisallow: /leadership\n", pages=SITE)
+        self.assertEqual(teampage.people("Example Builders", http=http, domain="example-builders.test"), [])
+        self.assertNotIn("https://example-builders.test/leadership", http.urls)
+        http = Fake(robots="User-agent: *\nDisallow: /\n", pages=SITE)
+        self.assertEqual(teampage.people("Example Builders", http=http, domain="example-builders.test"), [])
+        self.assertNotIn("https://example-builders.test", http.urls)
+
+    def test_no_robots_file_means_allowed(self):
+        out = teampage.people("Example Builders", http=Fake(robots=None, pages=SITE), domain="example-builders.test")
+        self.assertEqual(len(out), 3)
+
+    def test_no_domain_or_a_dead_site_gives_nobody(self):
+        self.assertEqual(teampage.people("Example Builders", http=Fake(pages=SITE)), [])
+        self.assertEqual(teampage.people("Example Builders", http=Fake(), domain="dead.test"), [])
+
+    def test_a_person_without_a_matching_profile_is_dropped(self):
+        class NoProfiles(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    return {"results": [{"url": "https://www.linkedin.com/in/x", "title": "Somebody Else | LinkedIn"}]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.people("Example Builders", http=NoProfiles(pages=SITE), domain="example-builders.test"), [])
+
+    def test_page_reads_and_lookups_are_charged_to_their_caps(self):
+        b = Budget({"teampage": 10, "searxng": 2}, strict=True)
+        with self.assertRaises(CapReached):
+            teampage.people("Example Builders", http=Fake(pages=SITE), budget=b, domain="example-builders.test")
+        self.assertEqual(b.used["searxng"], 2)
+        self.assertEqual(b.used["teampage"], 4)          # robots.txt + home + leadership + about
+
+    def test_profile_check_asks_for_the_searxng_cap_too(self):
+        profile = {"name": "t", "firms_source": "hunter", "states": ["TX"], "people_service": ["teampage"],
+                   "caps": {"hunter_discover": 1, "teampage": 10}}
+        with self.assertRaisesRegex(pipeline.ProfileError, "no cap for 'searxng'"):
+            pipeline.check_profile(profile, env_check=False)
+        profile["caps"]["searxng"] = 5
+        profile.update(ledger_dir="/tmp/x", monthly_caps={"hunter_discover": 1, "teampage": 10})
+        with self.assertRaisesRegex(pipeline.ProfileError, "no monthly cap for 'searxng'"):
+            pipeline.check_profile(profile, env_check=False)
+
+
+    def test_a_role_at_another_company_does_not_count(self):
+        cases = [("Founder & COO, Other Robotics", "Example Builders", ("Founder & COO", False)),
+                 ("President, Other Residential", "Example Builders", ("President", False)),
+                 ("Founder and Managing Partner at The Example Group", "Example Group Holdings", ("Founder and Managing Partner", True)),
+                 ("CEO, President", "Example Builders", ("CEO, President", True)),
+                 ("President & CEO", "Example Builders", ("President & CEO", True))]
+        for role, firm, want in cases:
+            self.assertEqual(teampage.role_at_firm(role, firm), want, role)
+
+    def test_role_reading_handles_cut_titles_and_of(self):
+        r = teampage.profile_role
+        self.assertEqual(r("Alan Abel - Founder at The ... - LinkedIn", "Founder and Managing Partner at The Example Group · More"),
+                         "Founder and Managing Partner at The Example Group")
+        self.assertEqual(teampage.role_at_firm(r("Alan Abel - CEO of Example Properties | LinkedIn", "View the profile"), "Example PR"),
+                         ("CEO", True))
+        self.assertEqual(r("Alan Abel - Example Builders | LinkedIn", "Regional Manager at Example Builders. Our founder started"), "")
+
+    def test_only_a_top_role_at_this_firm_counts(self):
+        def judged(headline):
+            role, same = teampage.role_at_firm(teampage.profile_role(headline, ""), "Example Builders Inc")
+            return role, same and teampage.top_role(role)
+        self.assertEqual(judged("Jane Roe - CEO - Other Ventures | LinkedIn"), ("CEO", False))       # an advisor's own company
+        self.assertEqual(judged("Jane Roe - CEO - Example Builders | LinkedIn"), ("CEO", True))
+        self.assertEqual(judged("Jane Roe - Principal - Example Builders | LinkedIn"), ("Principal", True))
+        for role in ("Chief of Staff to the CEO", "Owner's Representative", "Former CEO", "Retired President", "Ex-CEO",
+                     "Principal Engineer", "President Emeritus", "Advisor to the Founder"):
+            self.assertFalse(judged(f"Jane Roe - {role} - Example Builders | LinkedIn")[1], role)
+
+if __name__ == "__main__":
+    unittest.main()
