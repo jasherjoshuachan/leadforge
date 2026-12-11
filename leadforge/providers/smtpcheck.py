@@ -15,7 +15,7 @@ from ..models import Verify
 
 NAME = "smtpcheck"
 CAPABILITIES = ("email_verify",)
-EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$")
+EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}\.[A-Za-z]{2,63}$")
 MAP = {"deliverable": "deliverable", "undeliverable": "undeliverable", "catch_all": "risky",
        "blocked": "unknown", "unknown": "unknown", "skipped": "unknown"}
 

@@ -70,12 +70,47 @@ class Connector(unittest.TestCase):
 class ToolClassify(unittest.TestCase):
     def test_server_answers(self):
         c = tool.classify
-        self.assertEqual(c(250, "2.1.5 Recipient OK"), "ok")
-        self.assertEqual(c(550, "5.1.1 The email account that you tried to reach does not exist"), "notfound")
-        self.assertEqual(c(550, "5.4.1 Recipient address rejected: Access denied"), "notfound")
-        self.assertEqual(c(550, "zen.example Listed by PBL, see check.spamhaus.org"), "blocked")
-        self.assertEqual(c(550, "5.7.1 Mail from <203.0.113.5> was refused due to the sender IP"), "blocked")
-        self.assertEqual(c(451, "4.7.1 try again later"), "temp")
+        cases = [
+            (250, "2.1.5 Recipient OK", "ok"),
+            (550, "5.1.1 The email account that you tried to reach does not exist", "notfound"),
+            (550, "5.4.1 Recipient address rejected: Access denied", "notfound"),      # Microsoft 365: no such recipient
+            (550, "zen.example Listed by PBL, see check.spamhaus.org", "blocked"),
+            (550, "5.7.1 Mail from <203.0.113.5> was refused due to the sender IP", "blocked"),
+            (550, "5.7.1 mailbox unavailable, your IP is listed at zen.spamhaus.org", "blocked"),   # 5.7.x beats not-found words
+            (550, "Administrative prohibition", "blocked"),
+            (554, "Access denied", "blocked"),
+            (550, "Requested action not taken", "reject"),
+            (550, "No such user here", "notfound"),
+            (451, "4.7.1 try again later", "temp"),
+        ]
+        for code, msg, want in cases:
+            self.assertEqual(c(code, msg), want, msg)
+
+    def test_undeliverable_only_when_the_real_address_is_not_found(self):
+        d = tool.decide
+        self.assertEqual(d(250, "OK", 550, "5.1.1 no"), "deliverable")
+        self.assertEqual(d(250, "OK", 250, "OK"), "catch_all")
+        self.assertEqual(d(550, "5.1.1 no", 550, "5.1.1 no"), "undeliverable")
+        self.assertEqual(d(550, "Administrative prohibition", 550, "Administrative prohibition"), "blocked")   # a refusal is not "no such mailbox"
+        self.assertEqual(d(550, "Requested action not taken", 550, "Requested action not taken"), "unknown")
+        self.assertEqual(d(451, "later", 451, "later"), "unknown")
+
+    def test_only_facts_about_the_address_are_cached(self):
+        import tempfile, io, contextlib
+        with tempfile.TemporaryDirectory() as td:
+            answers = {"a@example.com": ("deliverable", "x"), "b@example.com": ("blocked", "pbl"), "c@example.com": ("unknown", "t")}
+            with mock.patch.object(tool, "DB", os.path.join(td, "c.sqlite")), mock.patch.object(tool, "MIN_GAP", 0), \
+                 mock.patch.object(tool, "probe", side_effect=lambda e: answers[e]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    tool.check(list(answers))
+                rows = dict(tool.db().execute("SELECT email, verdict FROM r").fetchall())
+        self.assertEqual(rows, {"a@example.com": "deliverable"})
+
+    def test_domain_cannot_start_with_a_dash(self):
+        run, calls = fake("deliverable")
+        self.assertEqual(smtpcheck.verify("a@-x.example.com", run=run).verdict, "undeliverable")
+        self.assertEqual(calls, [])
+        self.assertIsNone(tool.EMAIL.match("a@-x.example.com"))
 
 
 if __name__ == "__main__":
