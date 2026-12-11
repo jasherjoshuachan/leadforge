@@ -117,11 +117,23 @@ class Records(unittest.TestCase):
         got = osha300a.firms(self.osha, 2024)
         self.assertEqual([(f.ein, f.staff) for f in got], [("444444444", 300)])
 
+    def test_build_max_staff_and_trading_names(self):
+        got = records.build(self.dir, ["TX"], ["531"], min_staff=100, max_staff=200, osha_year="")
+        self.assertEqual([(f.name, f.legal_name, f.staff) for f in got], [("Example Properties", "EXAMPLE PROPERTIES, LLC", 180)])
+        self.assertEqual(records.build(self.dir, ["TX"], ["531"], min_staff=100, max_staff=100, osha_year=""), [])
+
     def test_cli_states_are_not_case_sensitive(self):
         out = os.path.join(self.dir, "firms.csv")
         with redirect_stdout(io.StringIO()) as so:
             cli.main(["records", "firms", self.dir, out, "--states", "tx", "--naics", "531", "--min-staff", "150"])
         self.assertEqual(json.loads(so.getvalue())["firms"], 1)
+
+    def test_trading_name(self):
+        cases = {"EXCO, INC. D.B.A. THE SAMPLE COMPANIES": "The Sample Companies", "SAMPLE REALTY SERVICES, LLC": "Sample Realty",
+                 "QRS SERVICES, INC.": "QRS Services", "OMEGA REALTY SERVICES (TEXAS), INC": "Omega Realty",
+                 "Lakeside Management": "Lakeside Management", "SFX, LP DBA SAMPLE MORTGAGE COMPANY": "Sample Mortgage Company"}
+        for n, want in cases.items():
+            self.assertEqual(records.trading_name(n), want, n)
 
     def test_name_key(self):
         self.assertEqual(records.name_key("EXCO, INC. D.B.A. THE EXAMPLE COMPANIES"), "exco")
@@ -193,7 +205,7 @@ class Records(unittest.TestCase):
             cli.main(["records", "firms", self.dir, out, "--states", "TX", "--naics", "531", "--min-staff", "150"])
         self.assertEqual(json.loads(so.getvalue())["firms"], 1)
         got = records.read_csv(out)
-        self.assertEqual((got[0].name, got[0].staff, got[0].source), ("EXAMPLE PROPERTIES, LLC", 250, "form5500+osha300a"))
+        self.assertEqual((got[0].name, got[0].legal_name, got[0].staff, got[0].source), ("Example Properties", "EXAMPLE PROPERTIES, LLC", 250, "form5500+osha300a"))
 
 
 class Website(unittest.TestCase):
@@ -208,6 +220,14 @@ class Website(unittest.TestCase):
         self.assertTrue(searxng.firm_site("careers.example.com"))
         for host in ("www.loopnet.com", "central.com.ph", "es.linkedin.com", "agency.gov"):
             self.assertFalse(searxng.firm_site(host), host)
+
+    @mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888"})
+    def test_website_refuses_a_brand_that_only_shares_the_first_word(self):
+        class Fake:
+            def request(self, method, url, **kw):
+                return {"results": [{"url": "https://www.peakview.com/", "title": "Peakview Health | Insurance plans"},
+                                    {"url": "https://peakviewliving.com/", "title": "Peakview Residential | Apartments"}]}
+        self.assertEqual(searxng.website("Peakview Residential", http=Fake()), ("peakviewliving.com", 2))
 
     @mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888"})
     def test_website_picks_the_firms_own_site_and_counts_one_search(self):

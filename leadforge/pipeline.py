@@ -14,7 +14,7 @@ import time
 from .budget import Budget, CapReached
 from .http import Transport, HTTPError
 from .keys import MissingKey
-from .models import as_dict
+from .models import Firm, as_dict
 from .providers import ALL, hunter
 from . import plugins
 
@@ -55,11 +55,21 @@ def _as_list(v):
 def check_profile(profile, env_check=True):
     """Every service the profile will use must exist, do the job, have a cap, and (optionally) have its key.
     email_finder / email_verifier may be one service or a list tried in order (a chain)."""
-    uses = [("hunter_discover", "hunter", "firms"), ("people", profile.get("people_service", "tavily"), "people")]
+    source = profile.get("firms_source", "hunter")
+    problems = []
+    uses = []
+    if source == "hunter":
+        uses.append(("hunter_discover", "hunter", "firms"))
+    elif source == "records":
+        if not (profile.get("records") or {}).get("data_dir"):
+            problems.append("firms_source records needs records.data_dir (where `leadforge records download` saved the files)")
+        uses.append(("website", profile.get("website_service", "searxng"), "website"))
+    else:
+        problems.append(f"firms_source: '{source}' is not hunter or records")
+    uses += [("people", s, "people") for s in (_as_list(profile.get("people_service", "tavily")) or ["tavily"])]
     uses += [("email_find", s, "email_find") for s in _as_list(profile.get("email_finder"))]
     uses += [("email_verify", s, "email_verify") for s in _as_list(profile.get("email_verifier"))]
     caps = profile.get("caps") or {}
-    problems = []
     if profile.get("monthly_caps") and not profile.get("ledger_dir"):
         problems.append("monthly_caps needs ledger_dir (where the month's totals are kept)")
     if profile.get("monthly_share") and not profile.get("ledger_dir"):
@@ -197,6 +207,63 @@ def run(profile, out_dir, http=None, log=print, env_check=True):
             os.environ["LEADFORGE_SEEN_DB"] = old_seen
 
 
+def _hunter_firms(profile, hooks, call, log):
+    """Firms from Hunter Discover: one call per state (or city), deduped by domain, filtered, unseen."""
+    firms = []
+    city_states = {c[0] for c in profile.get("cities", [])}
+    places = [(st, None) for st in profile.get("states", []) if st not in city_states] + [tuple(x) for x in profile.get("cities", [])]
+    try:
+        for st, city in places:
+            got = call(hunter.discover, st, tuple(profile.get("headcounts", hunter.HEADCOUNTS[3:])), profile.get("industry"),
+                       city=city, keywords=profile.get("keywords"))
+            if got:
+                log(f"{st} {city or ''}: {got[1]} firms, {len(got[0])} returned")
+                firms += got[0]
+    except CapReached:
+        pass
+    uniq, doms = [], set()
+    for f in firms:                                  # a firm found by two searches is searched for people once
+        if f.domain and f.domain not in doms:
+            doms.add(f.domain); uniq.append(f)
+    return [f for f in hooks["filter_firms"](uniq, profile) if not hooks["already_seen"](f)]
+
+
+def _records_firms(profile, hooks, call, log, errors):
+    """Firms from public records (biggest first, spread across states), each given a website by one search, kept only if
+    the firm filter and the seen list let it through. Stops at max_firms or when the website service's cap is used."""
+    from . import records
+    rc = profile["records"]
+    try:
+        built = records.build(rc["data_dir"], profile.get("states", []), rc.get("naics", []), rc.get("min_staff", 0),
+                              rc.get("years", ["2024"]), rc.get("osha_year", "2024"), rc.get("licences", []),
+                              rc.get("classification", "C-20"), rc.get("keep_unsized", False), rc.get("require_licence", False),
+                              rc.get("max_staff", 0))
+    except (OSError, ValueError, KeyError) as e:
+        msg = f"records: {str(e)[:160]}"
+        log(msg); errors.append(msg)
+        return []
+    log(f"records: {len(built)} firms in {','.join(profile.get('states', [])) or 'all states'}")
+    web = ALL[profile.get("website_service", "searxng")]
+    limit = profile.get("max_firms", 20)
+    picked, doms = [], set()
+    for f in _spread(built, len(built)):
+        if len(picked) >= limit:
+            break
+        if hooks["already_seen"](f) or (f.legal_name and hooks["already_seen"](Firm(f.legal_name, ""))):
+            continue                                 # by name (trading and filed), before a search is spent
+        try:
+            got = call(web.website, f.name, f.city, f.state)
+        except CapReached:
+            break
+        if not got or not got[0] or got[0] in doms:
+            continue
+        f.domain = got[0]
+        if hooks["filter_firms"]([f], profile) and not hooks["already_seen"](f):
+            doms.add(f.domain)
+            picked.append(f)
+    return picked
+
+
 def _run(profile, out_dir, http, log):
     http = http or Transport()
     hooks = plugins.load()
@@ -222,25 +289,14 @@ def _run(profile, out_dir, http, log):
             log(msg); errors.append(msg)
             return None
 
-    firms = []
-    city_states = {c[0] for c in profile.get("cities", [])}
-    places = [(st, None) for st in profile.get("states", []) if st not in city_states] + [tuple(x) for x in profile.get("cities", [])]
-    try:
-        for st, city in places:
-            got = call(hunter.discover, st, tuple(profile.get("headcounts", hunter.HEADCOUNTS[3:])), profile.get("industry"),
-                       city=city, keywords=profile.get("keywords"))
-            if got:
-                log(f"{st} {city or ''}: {got[1]} firms, {len(got[0])} returned")
-                firms += got[0]
-    except CapReached:
-        pass
-    uniq, doms = [], set()
-    for f in firms:                                  # a firm found by two searches is searched for people once
-        if f.domain and f.domain not in doms:
-            doms.add(f.domain); uniq.append(f)
-    firms = [f for f in hooks["filter_firms"](uniq, profile) if not hooks["already_seen"](f)]
+    if profile.get("firms_source", "hunter") == "records":
+        firms = _records_firms(profile, hooks, call, log, errors)
+        from . import records
+        records.write_csv(firms, os.path.join(out_dir, "firms.csv"))     # the firms searched, for the human read
+    else:
+        firms = _hunter_firms(profile, hooks, call, log)
     firms = _spread(firms, profile.get("max_firms", 20))
-    svc = ALL[profile.get("people_service", "tavily")]
+    people_svcs = [ALL[s] for s in (_as_list(profile.get("people_service", "tavily")) or ["tavily"])]
     finders = [ALL[s] for s in _as_list(profile.get("email_finder"))]
     verifiers = [ALL[s] for s in _as_list(profile.get("email_verifier"))]
     path = os.path.join(out_dir, "candidates.csv")
@@ -251,18 +307,33 @@ def _run(profile, out_dir, http, log):
         w.writeheader()
         try:
             for f in firms:
-                cands = call(svc.people, f.name, titles=profile["titles_query"]) if profile.get("titles_query") else call(svc.people, f.name)
-                if not cands:
-                    continue
-                cands = [p for p in cands if not hooks["already_seen"](p)]     # drop seen people BEFORE the per-firm cap
-                for p in hooks["vet_people"](cands, f, profile):
+                # people chain: the next service is asked only when the one before found nobody who passes vetting
+                # (e.g. ["searxng", "serpapi"]: the free search first, the paid one for the rest)
+                if all(s.NAME in capped for s in people_svcs):
+                    break
+                vetted = []
+                for svc in people_svcs:
+                    if svc.NAME in capped:
+                        continue
+                    kw = {"titles": profile["titles_query"]} if profile.get("titles_query") else {}
+                    cands = call(svc.people, f.name, soft_cap=True, **kw)
+                    if cands == "capped":
+                        capped.add(svc.NAME)
+                        continue
+                    if not cands:
+                        continue
+                    cands = [p for p in cands if not hooks["already_seen"](p)]     # drop seen people BEFORE the per-firm cap
+                    vetted = hooks["vet_people"](cands, f, profile)
+                    if vetted:
+                        break
+                for p in vetted:
                     p.domain = f.domain
                     p.linkedin = re.sub(r"^https?://[a-z]{2,3}\.linkedin\.com", "https://www.linkedin.com", p.linkedin.rstrip("/"))
                     p.title = _title(p.title)
                     p.evidence = " ".join(p.evidence.split())[:400]
                     row = as_dict(p)
                     row["state"] = f.state
-                    row["headcount"] = f.headcount        # the Hunter band the firm was found in, e.g. "201-500+"
+                    row["headcount"] = f.headcount        # Hunter band ("201-500|...") or what the record says ("250 active in plan (2024)")
                     row["confidence"] = p.extra.get("confidence", "check")
                     row["vet"] = p.extra.get("vet", "")
                     nm = split_name(p.name)

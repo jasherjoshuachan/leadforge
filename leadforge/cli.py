@@ -82,29 +82,14 @@ def cmd_records_download(a):
 
 
 def cmd_records_firms(a):
-    import glob
     from . import records
     from .budget import CapReached
     from .providers import searxng
-    states, codes = [s.upper() for s in _csv_list(a.states)], _csv_list(a.naics)
-    sized = []
-    years = _csv_list(a.years)
-    if years:
-        sized.append(records.form5500.firms(a.data_dir, years, states, codes))
-    oshas = sorted(glob.glob(os.path.join(a.data_dir, "osha300a", "*.csv")))
-    if a.osha_year and oshas:
-        sized.append(records.osha300a.firms(oshas[-1], a.osha_year, states, codes))
-    lic = []
-    for name in _csv_list(a.licences):
-        if name == "cslb":
-            lic.append(records.cslb.firms(os.path.join(a.data_dir, "cslb", a.classification.lower() + "_by_county.csv"), a.classification))
-        elif name == "tdlr":
-            lic.append(records.tdlr.firms(os.path.join(a.data_dir, "tdlr", "ltairref.csv")))
-        else:
-            sys.exit(f"unknown licence list: {name} (cslb, tdlr)")
-    firms = records.combine(sized, lic, keep_unsized=a.keep_unsized)
-    firms = [f for f in firms if (not states or f.state in states) and (f.staff >= a.min_staff or (a.keep_unsized and not f.staff))]
-    firms.sort(key=lambda f: -f.staff)
+    try:
+        firms = records.build(a.data_dir, _csv_list(a.states), _csv_list(a.naics), a.min_staff, _csv_list(a.years), a.osha_year,
+                              _csv_list(a.licences), a.classification, a.keep_unsized, a.require_licence)
+    except (OSError, ValueError) as e:
+        sys.exit(str(e))
     found = 0
     if a.websites:
         budget = Budget({"searxng": a.websites}, strict=True)
@@ -139,6 +124,7 @@ def main(argv=None):
     rf.add_argument("--osha-year", default="2024", help="osha300a filing year ('' to skip)")
     rf.add_argument("--licences", default="", help="cslb,tdlr: add phone, address and licence holder")
     rf.add_argument("--classification", default="C-20"); rf.add_argument("--keep-unsized", action="store_true")
+    rf.add_argument("--require-licence", action="store_true", help="keep only firms a licence list confirmed")
     rf.add_argument("--websites", type=int, default=0, help="find up to N websites with searxng (one search each)")
     rf.set_defaults(fn=cmd_records_firms)
     a = ap.parse_args(argv)

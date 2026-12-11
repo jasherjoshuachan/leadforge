@@ -10,6 +10,8 @@ itself reported to a government body.
 to a sized firm with the same name in the same state. Records have no website: step 2 (searxng.website) finds it.
 """
 import csv
+import glob
+import os
 import re
 
 from ..models import Firm, as_dict
@@ -18,7 +20,7 @@ from . import form5500, osha300a, cslb, tdlr
 SOURCES = {m.NAME: m for m in (form5500, osha300a, cslb, tdlr)}
 LEGAL = r"\b(inc|incorporated|llc|l l c|ltd|limited|lp|l p|llp|co|corp|corporation|company|the|and)\b"
 TRADE = r"\b(heating|cooling|air|conditioning|a c|hvac|plumbing|mechanical|services?|contractors?|systems|enterprises)\b"
-COLS = ["name", "domain", "state", "city", "staff", "headcount", "code", "ein", "phone", "address", "contact", "contact_role", "source"]
+COLS = ["name", "legal_name", "domain", "state", "city", "staff", "headcount", "code", "ein", "phone", "address", "contact", "contact_role", "source"]
 
 
 def name_key(name, loose=False):
@@ -30,6 +32,28 @@ def name_key(name, loose=False):
     if loose:
         n = re.sub(TRADE, " ", n)
     return " ".join(n.split())
+
+
+PAYROLL_ENDINGS = r"(\s+(services?|holdings?|opco|employment|employer|employees|operations|payroll|management services))+$"
+
+
+def trading_name(name):
+    """The name people use for the firm, which is what LinkedIn pages carry: the part after 'dba' when there is one,
+    else the filed name without legal endings and payroll-entity words. 'EXCO, INC. D.B.A. THE SAMPLE COMPANIES' ->
+    'The Sample Companies'; 'SAMPLE REALTY SERVICES, LLC' -> 'Sample Realty'. All-caps names are title-cased, but short
+    words without vowels stay capitals (QRS, XTV)."""
+    parts = re.split(r"\b[dD]\.?\s*/?\s*[bB]\.?\s*/?\s*[aA]\b\.?", name or "", maxsplit=1)
+    n = parts[1] if len(parts) > 1 and parts[1].strip(" ,.") else parts[0]
+    n = re.sub(r"[,.]?\s*\b(inc|incorporated|llc|l\.l\.c|ltd|limited|lp|l\.p|llp|corp|corporation|co|pllc)\b\.?", "", n, flags=re.I)
+    n = re.sub(r"\s*\(.*?\)", "", n)
+    n = " ".join(n.replace(",", " ").split()).strip(" .-/")
+    short = re.sub(PAYROLL_ENDINGS, "", n, flags=re.I).strip()
+    if short and short != n and (len(short.split()) > 1 or len(short) > 4):
+        n = short
+    if n.isupper():
+        n = " ".join(w if (len(w) <= 4 and not re.search(r"[AEIOUY]", w)) or not w.isalpha() and len(w) <= 4 else w.title()
+                     for w in n.split())
+    return n or (name or "").strip()
 
 
 def _fill(into, other):
@@ -97,3 +121,37 @@ def read_csv(path):
             r["staff"] = int(r.get("staff") or 0)
             out.append(Firm(**r))
     return out
+
+
+def build(data_dir, states=(), naics=(), min_staff=0, years=("2024",), osha_year="2024", licences=(), classification="C-20",
+          keep_unsized=False, require_licence=False, max_staff=0):
+    """The firms list from files already downloaded under data_dir, biggest first. require_licence keeps only firms a
+    licence list confirmed (an industry code alone is self-reported: 238220 also holds plumbing and fire sprinklers)."""
+    if not os.path.isdir(os.path.expanduser(data_dir)):
+        raise FileNotFoundError(f"records data_dir {data_dir} does not exist (run: leadforge records download ...)")
+    data_dir = os.path.expanduser(data_dir)
+    states = [s.upper() for s in states]
+    sized = []
+    if years:
+        sized.append(form5500.firms(data_dir, list(years), states, list(naics)))
+    oshas = sorted(glob.glob(os.path.join(data_dir, "osha300a", "*.csv")))
+    if osha_year and oshas:
+        sized.append(osha300a.firms(oshas[-1], osha_year, states, list(naics)))
+    lic = []
+    for name in licences:
+        if name == "cslb":
+            lic.append(cslb.firms(os.path.join(data_dir, "cslb", classification.lower() + "_by_county.csv"), classification))
+        elif name == "tdlr":
+            lic.append(tdlr.firms(os.path.join(data_dir, "tdlr", "ltairref.csv")))
+        else:
+            raise ValueError(f"unknown licence list: {name} (cslb, tdlr)")
+    firms = combine(sized, lic, keep_unsized=keep_unsized)
+    firms = [f for f in firms if (not states or f.state in states) and (f.staff >= min_staff or (keep_unsized and not f.staff))]
+    if max_staff:                  # the biggest filers are often national groups filed under a borrowed code (12 Dec 2026:
+        firms = [f for f in firms if f.staff <= max_staff]      # a clinic chain, a tower owner and a lawn-care brand as 531)
+    if require_licence:
+        firms = [f for f in firms if any(x in f.source.split("+") for x in ("cslb", "tdlr"))]
+    firms.sort(key=lambda f: -f.staff)
+    for f in firms:
+        f.legal_name, f.name = f.name, trading_name(f.name)
+    return firms

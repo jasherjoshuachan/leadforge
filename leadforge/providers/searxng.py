@@ -117,6 +117,19 @@ def name_match(name, domain):
     return max((_match(w, stem) for w in _names(name)), default=0) if stem else 0
 
 
+def _rest_missing(name, host, text):
+    """True when the firm's name has further distinctive words (after the first) and none of them is in the domain or the
+    result's title/snippet: 'Peakview Residential' -> peakview.com about a health insurer."""
+    stem = registrable(host).split(".")[0].replace("-", "")
+    text = (text or "").lower()
+    for words in _names(name):
+        key = [w for w in words if w not in COMMON_WORDS and len(w) >= 4]
+        rest = key[1:]
+        if not rest or any(w in stem or w in text for w in rest):
+            return False
+    return True
+
+
 def website(firm_name, city="", state="", http=None, budget=None):
     """One search for '<name> <city> <state>'; the best-matching own-site domain among the first 10 results, or ''.
     Returns (domain, strength 0-2)."""
@@ -130,6 +143,8 @@ def website(firm_name, city="", state="", http=None, budget=None):
         if not firm_site(host):
             continue
         s = name_match(firm_name, host)
+        if s and _rest_missing(firm_name, host, (it.get("title") or "") + " " + (it.get("content") or "")):
+            s = 0
         if s > best[1]:
             best = (registrable(host), s)
         if s == 2:
