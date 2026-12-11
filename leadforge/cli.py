@@ -70,13 +70,15 @@ def _csv_list(v):
 
 def cmd_records_download(a):
     from . import records
-    src = records.SOURCES[a.source]
+    src = records.SOURCES.get(a.source)
     if a.source == "form5500":
         print(src.download(a.data_dir, _csv_list(a.years) or ["2024"]))
     elif a.source == "osha300a":
         print(src.download(a.data_dir, a.url or src.URL))
     elif a.source == "cslb":
         print(src.download(a.data_dir, a.classification))
+    elif a.source == "cslb-personnel":
+        print(records.cslb.download_personnel(a.data_dir))
     else:
         print(src.download(a.data_dir))
 
@@ -115,7 +117,7 @@ def main(argv=None):
     b.set_defaults(fn=cmd_bakeoff)
     d = sub.add_parser("demo"); d.add_argument("out"); d.set_defaults(fn=cmd_demo)
     rec = sub.add_parser("records").add_subparsers(dest="what", required=True)
-    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "tdlr"]); rd.add_argument("data_dir")
+    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr"]); rd.add_argument("data_dir")
     rd.add_argument("--years", default="2024", help="form5500 form years, e.g. 2024,2025"); rd.add_argument("--url", help="osha300a file URL")
     rd.add_argument("--classification", default="C-20", help="cslb licence class"); rd.set_defaults(fn=cmd_records_download)
     rf = rec.add_parser("firms"); rf.add_argument("data_dir"); rf.add_argument("out")

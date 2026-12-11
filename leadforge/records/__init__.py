@@ -20,7 +20,8 @@ from . import form5500, osha300a, cslb, tdlr
 SOURCES = {m.NAME: m for m in (form5500, osha300a, cslb, tdlr)}
 LEGAL = r"\b(inc|incorporated|llc|l l c|ltd|limited|lp|l p|llp|co|corp|corporation|company|the|and)\b"
 TRADE = r"\b(heating|cooling|air|conditioning|a c|hvac|plumbing|mechanical|services?|contractors?|systems|enterprises)\b"
-COLS = ["name", "legal_name", "domain", "state", "city", "staff", "headcount", "code", "ein", "phone", "address", "contact", "contact_role", "source"]
+COLS = ["name", "legal_name", "domain", "state", "city", "staff", "headcount", "code", "ein", "licence", "phone", "address", "contact",
+        "contact_role", "source"]
 
 
 def name_key(name, loose=False):
@@ -59,7 +60,7 @@ def trading_name(name):
 
 
 def _fill(into, other):
-    for k in ("ein", "phone", "address", "contact", "contact_role", "city", "code", "domain"):
+    for k in ("ein", "phone", "address", "contact", "contact_role", "city", "code", "domain", "licence"):
         if not getattr(into, k) and getattr(other, k):
             setattr(into, k, getattr(other, k))
     if other.staff > into.staff:
@@ -151,6 +152,13 @@ def build(data_dir, states=(), naics=(), min_staff=0, years=("2024",), osha_year
     firms = [f for f in firms if (not states or f.state in states) and (f.staff >= min_staff or (keep_unsized and not f.staff))]
     if max_staff:                  # the biggest filers are often national groups filed under a borrowed code (12 Dec 2026:
         firms = [f for f in firms if f.staff <= max_staff]      # a clinic chain, a tower owner and a lawn-care brand as 531)
+    officers_csv = os.path.join(data_dir, "cslb", "personnel.csv")
+    if "cslb" in licences and os.path.exists(officers_csv):
+        want = {f.licence for f in firms if f.state == "CA" and f.licence}
+        found = cslb.officers(officers_csv, want)
+        for f in firms:
+            if f.state == "CA" and f.licence in found and not f.contact:
+                f.contact, f.contact_role = found[f.licence][0]
     if require_licence:
         firms = [f for f in firms if any(x in f.source.split("+") for x in ("cslb", "tdlr"))]
     firms.sort(key=lambda f: -f.staff)

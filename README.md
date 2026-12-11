@@ -34,6 +34,7 @@ Step 1 can come from files US public bodies publish for free, sized by what the 
 python3 -m leadforge records download form5500 data --years 2024,2025   # DOL plan returns (~30 MB a year)
 python3 -m leadforge records download osha300a data                     # OSHA 300A injury summaries (employees per site)
 python3 -m leadforge records download cslb data                         # California C-20 (HVAC) licences, county by county
+python3 -m leadforge records download cslb-personnel data               # California officers and owners per licence
 python3 -m leadforge records download tdlr data                         # Texas air-conditioning licences
 python3 -m leadforge records firms data firms.csv --states TX,OH --naics 531,2361 --min-staff 150 --years 2024,2025
 python3 -m leadforge records firms data hvac.csv --states CA,TX --naics 238220 --min-staff 30 --licences cslb,tdlr --websites 50

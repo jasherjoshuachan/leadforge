@@ -36,5 +36,6 @@ def firms(csv_path, license_type="A/C Contractor"):
         city = (r.get("BUSINESS CITY, STATE ZIP") or "").split(",")[0]
         out.append(Firm(name=biz, domain="", state="TX", city=city.title() or r.get("BUSINESS COUNTY", "").title(), source=NAME,
                         phone=r.get("BUSINESS PHONE") or r.get("PHONE NUMBER", ""), address=r.get("BUSINESS ADDRESS-LINE1", ""),
-                        contact=_person(r.get("NAME")), contact_role="licence holder", code=r.get("LICENSE SUBTYPE", "")))
+                        contact=_person(r.get("NAME")), contact_role="licence holder", code=r.get("LICENSE SUBTYPE", ""),
+                        licence=r.get("LICENSE NUMBER", "")))
     return out
