@@ -20,6 +20,7 @@ class Firm:
     contact: str = ""            # a named person in the record (plan signer, licence holder): a hint, not a vetted lead
     contact_role: str = ""
     code: str = ""               # industry code in the record (NAICS) or licence class
+    legal_name: str = ""         # the name as filed, when `name` was turned into a trading name (records.trading_name)
 
 
 @dataclass

@@ -47,6 +47,23 @@ Illinois real estate (NAICS 531/2361, 150+): about 400 firms, under a fifth of t
 same states; a website for 32 of 40 sampled. NAICS codes are self-reported: about 1 in 6 firms is not what its code says, so
 the firm filter and a human read stay.
 
+In a profile, `"firms_source": "records"` runs the same steps from these files instead of Hunter Discover:
+
+```json
+{"firms_source": "records", "states": ["TX", "OH"], "max_firms": 40,
+ "records": {"data_dir": "data", "naics": ["531", "2361"], "min_staff": 150, "years": ["2024", "2025"], "osha_year": "2024"},
+ "website_service": "searxng", "people_service": ["searxng", "tavily"],
+ "caps": {"searxng": 120, "tavily": 20}}
+```
+
+Firms are taken biggest first, spread across states; one website search each (seen firms are skipped by name first);
+`max_firms` counts firms that got a website and passed the filter. `records` also takes `max_staff` (the biggest filers are
+often national groups filed under a borrowed industry code), `licences` (["cslb", "tdlr"]), `require_licence` and
+`classification`. Record firms are searched under their trading name (the "dba" name, or the filed name without legal
+endings); the filed name stays in `legal_name`. `people_service` may be a list: the next service is asked only for firms where the
+one before found nobody who passed vetting, so a free search can go first and a paid one fill the gaps. Website and
+people searches on the same service share its cap.
+
 ## Change the target
 
 Nothing is tied to one industry. A profile (JSON) sets who you look for:
