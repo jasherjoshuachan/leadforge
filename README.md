@@ -26,6 +26,27 @@ python3 -m leadforge run examples/acme.json runs/first  # firms -> people -> can
 python3 -m leadforge bakeoff people.csv runs/bake --finders hunter,snov,skrapp --verifiers emailable,quickemailverification --cap 12
 ```
 
+## Companies from public records (no search service)
+
+Step 1 can come from files US public bodies publish for free, sized by what the employer itself reported:
+
+```bash
+python3 -m leadforge records download form5500 data --years 2024,2025   # DOL plan returns (~30 MB a year)
+python3 -m leadforge records download osha300a data                     # OSHA 300A injury summaries (employees per site)
+python3 -m leadforge records download cslb data                         # California C-20 (HVAC) licences, county by county
+python3 -m leadforge records download tdlr data                         # Texas air-conditioning licences
+python3 -m leadforge records firms data firms.csv --states TX,OH --naics 531,2361 --min-staff 150 --years 2024,2025
+python3 -m leadforge records firms data hvac.csv --states CA,TX --naics 238220 --min-staff 30 --licences cslb,tdlr --websites 50
+```
+
+`form5500` gives name, EIN, address, phone, NAICS code, active plan participants and the plan signer (union funds are
+skipped); `osha300a` gives employees per site, summed per company; the two join on EIN, then on name and state. Licence
+lists add phone, address and the licence holder to a sized firm with the same name. Records carry no website:
+`--websites N` asks `searxng` (`SEARXNG_URL`) for one, N searches at most. Measured 12 Dec 2026 on Texas, Ohio and
+Illinois real estate (NAICS 531/2361, 150+): about 400 firms, under a fifth of them in a free company-search list of the
+same states; a website for 32 of 40 sampled. NAICS codes are self-reported: about 1 in 6 firms is not what its code says, so
+the firm filter and a human read stay.
+
 ## Change the target
 
 Nothing is tied to one industry. A profile (JSON) sets who you look for:

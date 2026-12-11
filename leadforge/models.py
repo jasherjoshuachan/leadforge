@@ -12,6 +12,14 @@ class Firm:
     headcount: str = ""
     industry: str = ""
     source: str = ""
+    # filled by public-record sources (leadforge.records); empty for search services
+    staff: int = 0               # employees or active plan participants the record reports (0 = not known)
+    ein: str = ""                # US employer id, digits only: the key that joins two federal files
+    phone: str = ""
+    address: str = ""
+    contact: str = ""            # a named person in the record (plan signer, licence holder): a hint, not a vetted lead
+    contact_role: str = ""
+    code: str = ""               # industry code in the record (NAICS) or licence class
 
 
 @dataclass
