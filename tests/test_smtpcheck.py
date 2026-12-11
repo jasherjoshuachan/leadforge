@@ -106,6 +106,28 @@ class ToolClassify(unittest.TestCase):
                 rows = dict(tool.db().execute("SELECT email, verdict FROM r").fetchall())
         self.assertEqual(rows, {"a@example.com": "deliverable"})
 
+    def test_dns_failure_is_never_read_as_no_mail(self):
+        def dig(outputs):
+            it = iter(outputs)
+            return lambda *a, **k: P(next(it))
+        ok_mx = ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com.\t300\tIN\tMX\t10 mx1.example.com.\n"
+        nx = ";; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 1\n"
+        servfail = ";; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 1\n"
+        no_mx = ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n"
+        null_mx = ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com.\t300\tIN\tMX\t0 .\n"
+        a_rec = ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\nexample.com.\t300\tIN\tA\t203.0.113.9\n"
+        cases = [([ok_mx], ["mx1.example.com"]), ([nx], []), ([servfail], None), ([""], None),
+                 ([null_mx], []), ([no_mx, a_rec], ["example.com"]), ([no_mx, no_mx], []), ([no_mx, servfail], None)]
+        for outs, want in cases:
+            with mock.patch.object(tool.subprocess, "run", side_effect=dig(outs)):
+                self.assertEqual(tool.mx("example.com"), want, outs)
+        with mock.patch.object(tool, "mx", return_value=None):
+            self.assertEqual(tool.probe("a@example.com")[0], "unknown")
+
+    def test_an_ip_address_is_not_a_status_code(self):
+        self.assertEqual(tool.classify(550, "Rejected 5.1.1.2 relay"), "reject")
+        self.assertEqual(tool.classify(550, "550 5.1.1 <a@example.com> no such user"), "notfound")
+
     def test_domain_cannot_start_with_a_dash(self):
         run, calls = fake("deliverable")
         self.assertEqual(smtpcheck.verify("a@-x.example.com", run=run).verdict, "undeliverable")

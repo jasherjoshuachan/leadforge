@@ -22,7 +22,7 @@ DB = os.environ.get("CHK_DB", "/var/lib/smtpcheck/cache.sqlite")
 MIN_GAP = float(os.environ.get("CHK_MIN_GAP", "2"))
 PER_DOMAIN_DAY = int(os.environ.get("CHK_PER_DOMAIN_DAY", "20"))
 DAILY_CAP = int(os.environ.get("CHK_DAILY_CAP", "3000"))
-ENH = re.compile(r"\b([245])\.(\d{1,3})\.(\d{1,3})\b")
+ENH = re.compile(r"(?<![\d.])([245])\.(\d{1,3})\.(\d{1,3})(?![\d.])")   # not part of an IP address
 NOTFOUND_CODES = {"5.1.1", "5.1.10", "5.4.1", "5.1.6"}   # 5.4.1 = Microsoft 365 "Recipient address rejected: Access denied" (no such recipient)
 NOTFOUND = re.compile(r"user unknown|no such user|does not exist|unknown user|recipient not found|mailbox unavailable|invalid recipient|NoSuchUser|RecipientNotFound|undeliverable address|no mailbox|not a valid mailbox", re.I)
 BLOCKED = re.compile(r"spamhaus|\bpbl\b|zen\.|block|blacklist|denylist|listed|reputation|\brbl\b|banned|refused due to|sender ip|your ip|client host|administrative prohibition|access denied", re.I)
@@ -34,15 +34,28 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS log(ts REAL, domain TEXT)")
     return c
 
+def _dig(name, rtype):
+    """(status, answers) from dig: status is NOERROR / NXDOMAIN / SERVFAIL / ... ('' when dig gives none)."""
+    out = subprocess.run(["dig", "+noall", "+comments", "+answer", "+time=5", "+tries=2", rtype, name],
+                         capture_output=True, text=True, timeout=25).stdout
+    m = re.search(r"status: ([A-Z]+)", out)
+    answers = [l.split() for l in out.splitlines() if l and not l.startswith(";") and len(l.split()) >= 5 and l.split()[3] == rtype]
+    return (m.group(1) if m else ""), answers
+
+
 def mx(domain):
-    """MX hosts by preference; [] = no mail host; None = DNS could not be read (timeout, no dig)."""
+    """MX hosts by preference; [] = the domain takes no mail (NXDOMAIN, null MX, or no MX and no A);
+    None = DNS did not give a clear answer (SERVFAIL, timeout, no dig): never read as 'no mail'."""
     try:
-        out = subprocess.run(["dig", "+short", "+time=5", "+tries=2", "MX", domain], capture_output=True, text=True, timeout=20).stdout
-        recs = sorted((int(p), h.rstrip(".")) for p, h in (l.split() for l in out.split("\n") if len(l.split()) == 2))
+        status, ans = _dig(domain, "MX")
+        if status == "NXDOMAIN": return []
+        if status != "NOERROR": return None
+        recs = sorted((int(x[4]), x[5].rstrip(".")) for x in ans if len(x) >= 6 and x[4].isdigit())
         if recs:
             return [h for _, h in recs if h]          # a null MX ("0 .") leaves nothing: the domain takes no mail
-        a = subprocess.run(["dig", "+short", "+time=5", "+tries=2", "A", domain], capture_output=True, text=True, timeout=20).stdout.strip()
-        return [domain] if a else []
+        status, ans = _dig(domain, "A")
+        if status == "NOERROR": return [domain] if ans else []
+        return [] if status == "NXDOMAIN" else None
     except (subprocess.TimeoutExpired, OSError, ValueError):
         return None
 
@@ -110,7 +123,15 @@ CACHED = ("deliverable", "undeliverable", "catch_all")   # facts about the addre
 def check(emails):
     import fcntl
     c = db()
-    lock = open(DB + ".lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)   # one checker at a time on this server
+    lock = open(DB + ".lock", "w")                                    # one checker at a time on this server
+    for _ in range(300):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except BlockingIOError:
+            time.sleep(1)
+    else:
+        for e in emails: print(json.dumps({"email": e.strip().lower(), "verdict": "skipped", "detail": "checker busy"}))
+        return
     last = c.execute("SELECT MAX(ts) FROM log").fetchone()[0] or 0.0
     for e in emails:
         e = e.strip().lower()
