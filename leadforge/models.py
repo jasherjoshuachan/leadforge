@@ -21,6 +21,7 @@ class Firm:
     contact_role: str = ""
     code: str = ""               # industry code in the record (NAICS) or licence class
     legal_name: str = ""         # the name as filed, when `name` was turned into a trading name (records.trading_name)
+    licence: str = ""            # state licence number (cslb, tdlr)
 
 
 @dataclass

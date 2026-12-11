@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 import zipfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from leadforge import cli, records
@@ -159,6 +159,50 @@ class Records(unittest.TestCase):
         with open(p, "w", newline="", encoding="utf-8") as fh:
             csv.writer(fh).writerows(table)
         self.assertEqual([f.name for f in cslb.firms(p)], ["GOOD AIR INC"])
+
+    def test_cslb_officers_current_decision_makers_first_and_never_past_the_cut(self):
+        p = os.path.join(self.dir, "cslb", "personnel.csv")
+        head = ["LIC-NO", "LastUpdated", "REC-TP", "SEQ-NO", "Name-TP", "Name", "EMP-Titl-CDE", "CL-CDE", "CL-CDE-STAT", "ASSN-DT", "DIS-ASSN-DT"]
+        rows = [["10", "", "Class/Title", "1", " Principal", " ROE                 JANE           ANN", " Officer", " ", " ", " 01/01/2010", " "],
+                ["10", "", "Class/Title", "2", " Principal", " POE                 SAM            JR", " Chief Executive Officer/President", " ", " ", " 01/01/2010", " "],
+                ["10", "", "Class/Title", "3", " Principal", " DOE                 GONE", " Officer| Officer", " | ", " | ", " 01/01/2000| 01/01/2005", " 01/01/2004| 01/01/2009"],
+                ["10", "", "Class/Title", "4", " Principal", " QUAL                RICK", " Responsible Managing Employee", " C20", " N", " 01/01/2010", " "],
+                ["20", "", "Class/Title", "1", " Principal", " LATE                LIZ", " Officer", " ", " ", " 01/01/2010", " "]]
+        os.makedirs(os.path.dirname(p))
+        write(p, head, rows)
+        self.assertEqual(cslb.officers(p), {"10": [("Sam Poe Jr", "CEO/President"), ("Jane Ann Roe", "Officer")]})   # 20 may be cut
+        self.assertEqual(cslb.last_complete(p), "10")
+        self.assertEqual(cslb.person_name("MC KAY                  ANN      LEE"), "Ann Lee Mc Kay")
+        self.assertEqual(cslb.person_name("ROE                 JANE           V"), "Jane V Roe")
+
+    def test_download_personnel_keeps_a_recent_longer_copy_only_for_a_few_days(self):
+        d = os.path.join(self.dir, "pp")
+        old = os.path.join(d, "cslb", "personnel.csv")
+        head = ["LIC-NO", "REC-TP"]
+        write(old, head, [["10", "x"], ["20", "x"], ["30", "x"]])
+        short = "LIC-NO,REC-TP\r\n10,x\r\n20,x\r\n"
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_op(body):
+            op = mock.Mock()
+            page = Resp(b'<input id="__VIEWSTATE" value="v" />')
+            op.open.side_effect = [Resp(page.getvalue()), Resp(page.getvalue()), Resp(body)]
+            return op
+        with mock.patch("urllib.request.build_opener", return_value=fake_op(short.encode())), redirect_stderr(io.StringIO()):
+            self.assertEqual(cslb.download_personnel(d), (old, "20"))            # recent, reaches licence 20 > 10
+        os.utime(old, (0, 0))                                                     # now old: fresh data wins
+        with mock.patch("urllib.request.build_opener", return_value=fake_op(short.encode())):
+            self.assertEqual(cslb.download_personnel(d), (old, "10"))
+        with mock.patch("urllib.request.build_opener", return_value=fake_op(b"<html>error</html>")):
+            with self.assertRaises(_files.DownloadError):
+                cslb.download_personnel(d)
+        self.assertEqual(cslb.last_complete(old), "10")
 
     def test_fetch_refuses_a_cut_download_and_leaves_no_file(self):
         class Resp(io.BytesIO):
