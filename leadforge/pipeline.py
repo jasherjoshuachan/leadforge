@@ -61,8 +61,16 @@ def check_profile(profile, env_check=True):
     if source == "hunter":
         uses.append(("hunter_discover", "hunter", "firms"))
     elif source == "records":
-        if not (profile.get("records") or {}).get("data_dir"):
+        rc = profile.get("records") or {}
+        if not rc.get("data_dir"):
             problems.append("firms_source records needs records.data_dir (where `leadforge records download` saved the files)")
+        if profile.get("cities"):
+            problems.append("firms_source records reads whole states: use states, not cities")
+        if not profile.get("states"):
+            problems.append("firms_source records needs a non-empty states list (records are never searched nationwide by accident)")
+        for k in ("naics", "years", "licences"):
+            if k in rc and not isinstance(rc[k], list):
+                problems.append(f"records.{k} must be a list, e.g. [\"{ {'naics': '531', 'years': '2024', 'licences': 'tdlr'}[k] }\"]")
         uses.append(("website", profile.get("website_service", "searxng"), "website"))
     else:
         problems.append(f"firms_source: '{source}' is not hunter or records")

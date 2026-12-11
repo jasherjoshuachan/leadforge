@@ -109,6 +109,11 @@ class RecordsPipeline(unittest.TestCase):
             pipeline.check_profile(self.profile(website_service="paidpeople"), env_check=False)    # cannot do website
         with self.assertRaises(pipeline.ProfileError):
             pipeline.check_profile(self.profile(firms_source="nope"), env_check=False)
+        for bad, why in (({"states": [], "cities": [["TX", "Dallas"]]}, "states"), ({"cities": [["TX", "Dallas"]]}, "not cities"),
+                         ({"records": {"data_dir": self.dir, "licences": "tdlr"}}, "records.licences must be a list")):
+            with self.assertRaises(pipeline.ProfileError) as c:
+                pipeline.check_profile(self.profile(**bad), env_check=False)
+            self.assertIn(why, str(c.exception))
         pipeline.check_profile(self.profile(), env_check=False)                                    # no hunter cap needed
 
     def test_missing_data_dir_is_an_error_not_a_crash(self):

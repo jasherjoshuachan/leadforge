@@ -119,7 +119,7 @@ def name_match(name, domain):
 
 def _rest_missing(name, host, text):
     """True when the firm's name has further distinctive words (after the first) and none of them is in the domain or the
-    result's title/snippet: 'Peakview Residential' -> peakview.com about a health insurer."""
+    result's title/snippet: 'Sample Residential' -> a health insurer's sample.com."""
     stem = registrable(host).split(".")[0].replace("-", "")
     text = (text or "").lower()
     for words in _names(name):

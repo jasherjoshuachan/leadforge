@@ -44,9 +44,11 @@ def trading_name(name):
     words without vowels stay capitals (QRS, XTV)."""
     parts = re.split(r"\b[dD]\.?\s*/?\s*[bB]\.?\s*/?\s*[aA]\b\.?", name or "", maxsplit=1)
     n = parts[1] if len(parts) > 1 and parts[1].strip(" ,.") else parts[0]
-    n = re.sub(r"[,.]?\s*\b(inc|incorporated|llc|l\.l\.c|ltd|limited|lp|l\.p|llp|corp|corporation|co|pllc)\b\.?", "", n, flags=re.I)
     n = re.sub(r"\s*\(.*?\)", "", n)
-    n = " ".join(n.replace(",", " ").split()).strip(" .-/")
+    legal_end = r"[\s,./&-]*\b(inc|incorporated|llc|l\.l\.c|ltd|limited|lp|l\.p|llp|corp|corporation|co|pllc)\b\.?[\s,./-]*$"
+    while re.search(legal_end, n, flags=re.I):          # legal words only at the end: 'LIMITED EDITION HOMES' keeps its LIMITED
+        n = re.sub(legal_end, "", n, flags=re.I)
+    n = " ".join(n.replace(",", " ").split()).strip(" .-/&")
     short = re.sub(PAYROLL_ENDINGS, "", n, flags=re.I).strip()
     if short and short != n and (len(short.split()) > 1 or len(short) > 4):
         n = short

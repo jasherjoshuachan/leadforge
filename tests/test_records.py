@@ -131,7 +131,8 @@ class Records(unittest.TestCase):
     def test_trading_name(self):
         cases = {"EXCO, INC. D.B.A. THE SAMPLE COMPANIES": "The Sample Companies", "SAMPLE REALTY SERVICES, LLC": "Sample Realty",
                  "QRS SERVICES, INC.": "QRS Services", "OMEGA REALTY SERVICES (TEXAS), INC": "Omega Realty",
-                 "Lakeside Management": "Lakeside Management", "SFX, LP DBA SAMPLE MORTGAGE COMPANY": "Sample Mortgage Company"}
+                 "Lakeside Management": "Lakeside Management", "SFX, LP DBA SAMPLE MORTGAGE COMPANY": "Sample Mortgage Company",
+                 "LIMITED EDITION HOMES LLC": "Limited Edition Homes", "ROE & CO": "Roe", "SAMPLE HOMES, L.P., LLC": "Sample Homes"}
         for n, want in cases.items():
             self.assertEqual(records.trading_name(n), want, n)
 
@@ -225,9 +226,9 @@ class Website(unittest.TestCase):
     def test_website_refuses_a_brand_that_only_shares_the_first_word(self):
         class Fake:
             def request(self, method, url, **kw):
-                return {"results": [{"url": "https://www.peakview.com/", "title": "Peakview Health | Insurance plans"},
-                                    {"url": "https://peakviewliving.com/", "title": "Peakview Residential | Apartments"}]}
-        self.assertEqual(searxng.website("Peakview Residential", http=Fake()), ("peakviewliving.com", 2))
+                return {"results": [{"url": "https://www.zqxview.com/", "title": "Zqxview Health | Insurance plans"},
+                                    {"url": "https://zqxviewliving.com/", "title": "Zqxview Residential | Apartments"}]}
+        self.assertEqual(searxng.website("Zqxview Residential", http=Fake()), ("zqxviewliving.com", 2))
 
     @mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888"})
     def test_website_picks_the_firms_own_site_and_counts_one_search(self):
