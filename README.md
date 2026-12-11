@@ -62,6 +62,15 @@ from the file that sets them. `monthly_share` splits a month between campaigns, 
 its own part even while the month has room, a service missing from its row gets nothing, a month or campaign with no
 row is refused (never unlimited), and shares that add up to more than the monthly cap are refused. `exclude_companies` drops those companies (e.g. existing customers). The bake-off does
 not use the ledger: count its spend yourself.
+`smtpcheck` is your own email verifier: `leadforge/tools/smtpcheck.py` runs on a server whose outbound port 25 is
+open (few hosts allow it by default; check before you buy) and leadforge calls it over SSH (`SMTPCHECK_SSH=user@host`).
+It asks the mail server about the address and about a made-up one at the same domain, then hangs up before DATA:
+no mail is sent. Server settings in `/etc/smtpcheck.env`: `CHK_HELO` (a name whose forward and reverse DNS match the
+server), `CHK_FROM` (an address at a domain with an SPF record for the server), gap between connections, per-domain
+and daily caps; answers are cached. Use it first in a chain, e.g. `"email_verifier": ["smtpcheck", "quickemailverification"]`:
+its `catch_all` becomes `risky` (final), and `blocked` (a blocklist refused the server) becomes `unknown`, so only
+those go to the paid tier. Measured on 100 real business addresses against QuickEmailVerification: same verdict on 86,
+more definite on 5, refused by a blocklist on 19.
 `searxng` is a free people search through your own SearXNG relay (`SEARXNG_URL`, json format on). Measured 10 Dec 2026 on
 20 real-estate firms against serpapi (Google): it found a decision-maker at 8 firms where serpapi found one at 13, and
 8 usable leads against 19 (2 per firm). Google, DuckDuckGo, Brave and Qwant blocked a home connection at once; Bing and
