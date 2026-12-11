@@ -114,6 +114,12 @@ more definite on 5, refused by a blocklist on 19.
 20 real-estate firms against serpapi (Google): it found a decision-maker at 8 firms where serpapi found one at 13, and
 8 usable leads against 19 (2 per firm). Google, DuckDuckGo, Brave and Qwant blocked a home connection at once; Bing and
 Yahoo answered. Use it as a first pass in front of serpapi, not instead of it.
+`teampage` reads the firm's own website (home page plus up to 3 team, leadership or about pages on the same site,
+robots.txt respected, standard library only) for names printed next to a top title, then looks each one up once on
+SearXNG for a LinkedIn profile that names the person and whose own role (title middle or the snippet's "Role at
+Company") is a top title at this firm; that role becomes the row's title. It needs caps for `teampage` (pages read) and `searxng` (lookups),
+and goes last in a people chain: `["searxng", "teampage"]`. Measured 12 Dec 2026 on 22 real-estate firms where the
+search found nobody: it found a confirmed top person (CEO, founder, managing partner) at 4, each one checked by hand as right. Pages drawn by JavaScript are not read.
 `email_finder` and `email_verifier` may be lists: finders are tried in order until one finds an address; the first
 verifier decides unless it answers "unknown". Each row carries a `confidence` and `vet` reason from the engine, so a
 reviewer can read only the rows marked `check`.

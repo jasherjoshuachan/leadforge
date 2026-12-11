@@ -22,7 +22,7 @@ ACRONYMS = {"ceo", "coo", "cfo", "cio", "evp", "svp", "vp"}
 SUFFIX_WORDS = {"jr", "sr", "ii", "iii", "iv", "md", "phd", "cpa", "mba", "esq", "pe", "cfa", "cpm", "ccim"}
 COLS = ["name", "title", "firm", "domain", "state", "headcount", "linkedin", "email", "email_status", "email_verdict", "email_source",
         "confidence", "vet", "source", "evidence"]
-KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng": ("SEARXNG_URL",), "smtpcheck": ("SMTPCHECK_SSH",), "tavily": ("TAVILY_API_KEY",),
+KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng": ("SEARXNG_URL",), "teampage": ("SEARXNG_URL",), "smtpcheck": ("SMTPCHECK_SSH",), "tavily": ("TAVILY_API_KEY",),
         "firecrawl": ("FIRECRAWL_API_KEY",), "snov": ("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET"), "skrapp": ("SKRAPP_API_KEY",),
         "tomba": ("TOMBA_API_KEY", "TOMBA_SECRET"), "icypeas": ("ICYPEAS_API_KEY",), "kickbox": ("KICKBOX_API_KEY",),
         "emailable": ("EMAILABLE_API_KEY",), "quickemailverification": ("QUICKEMAILVERIFICATION_API_KEY",)}
@@ -106,10 +106,11 @@ def check_profile(profile, env_check=True):
         if cap not in ALL[svc].CAPABILITIES:
             problems.append(f"{step}: '{svc}' cannot do {cap}")
         cap_key = "hunter_discover" if step == "hunter_discover" else svc
-        if cap_key not in caps:
-            problems.append(f"{step}: no cap for '{cap_key}' in caps")
-        if profile.get("ledger_dir") and cap_key not in (profile.get("monthly_caps") or {}):
-            problems.append(f"{step}: no monthly cap for '{cap_key}' in monthly_caps")
+        for key in (cap_key,) + tuple(getattr(ALL[svc], "ALSO_SPENDS", ())):
+            if key not in caps:
+                problems.append(f"{step}: no cap for '{key}' in caps")
+            if profile.get("ledger_dir") and key not in (profile.get("monthly_caps") or {}):
+                problems.append(f"{step}: no monthly cap for '{key}' in monthly_caps")
         if env_check:
             missing = [k for k in KEYS.get(svc, ()) if not os.environ.get(k, "").strip()]
             if missing:
@@ -324,6 +325,8 @@ def _run(profile, out_dir, http, log):
                     if svc.NAME in capped:
                         continue
                     kw = {"titles": profile["titles_query"]} if profile.get("titles_query") else {}
+                    if getattr(svc, "NEEDS_DOMAIN", False):
+                        kw["domain"] = f.domain
                     cands = call(svc.people, f.name, soft_cap=True, **kw)
                     if cands == "capped":
                         capped.add(svc.NAME)
