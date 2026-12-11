@@ -22,7 +22,7 @@ ACRONYMS = {"ceo", "coo", "cfo", "cio", "evp", "svp", "vp"}
 SUFFIX_WORDS = {"jr", "sr", "ii", "iii", "iv", "md", "phd", "cpa", "mba", "esq", "pe", "cfa", "cpm", "ccim"}
 COLS = ["name", "title", "firm", "domain", "state", "headcount", "linkedin", "email", "email_status", "email_verdict", "email_source",
         "confidence", "vet", "source", "evidence"]
-KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng": ("SEARXNG_URL",), "tavily": ("TAVILY_API_KEY",),
+KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng": ("SEARXNG_URL",), "smtpcheck": ("SMTPCHECK_SSH",), "tavily": ("TAVILY_API_KEY",),
         "firecrawl": ("FIRECRAWL_API_KEY",), "snov": ("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET"), "skrapp": ("SKRAPP_API_KEY",),
         "tomba": ("TOMBA_API_KEY", "TOMBA_SECRET"), "icypeas": ("ICYPEAS_API_KEY",), "kickbox": ("KICKBOX_API_KEY",),
         "emailable": ("EMAILABLE_API_KEY",), "quickemailverification": ("QUICKEMAILVERIFICATION_API_KEY",)}
