@@ -127,7 +127,7 @@ The basic vetting looks for common decision-maker words; an engine can define it
 
 ## Engine slots
 
-The steps that decide quality are plug-ins (`leadforge/plugins.py`): `filter_firms`, `vet_people`, `already_seen`,
+The steps that decide quality are plug-ins (`leadforge/plugins.py`): `filter_firms`, `is_excluded` (the exclude_companies rule, asked before a firm costs a website search), `vet_people`, `already_seen`,
 `rank_targets`. leadforge ships simple versions that run on their own; a private engine package can replace any of
 them. The simple vetting is deliberately basic: expect false matches. If an engine is installed but fails to import,
 the run stops instead of silently falling back (which would also switch dedupe off). `LEADFORGE_ENGINE=basic`

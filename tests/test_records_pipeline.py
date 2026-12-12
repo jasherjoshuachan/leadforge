@@ -81,6 +81,37 @@ class RecordsPipeline(unittest.TestCase):
         firms = records.read_csv(os.path.join(self.out, "firms.csv"))
         self.assertEqual([(f.name, f.legal_name) for f in firms], [("Alpha Homes", "ALPHA HOMES LLC"), ("Beta Properties", "BETA PROPERTIES INC")])
 
+    def test_excluded_firms_cost_no_website_search(self):
+        """exclude_companies is applied BEFORE the paid website search (12 Dec 2026 review: it used to run after, so every
+        firm an earlier run had searched was searched again, biggest first, out of the run's share)."""
+        p = self.profile(exclude_companies=["Alpha Homes", "Delta Realty LLC"])
+        rep = pipeline.run(p, self.out, log=lambda *_: None, env_check=False)
+        self.assertEqual([c for c in self.web.calls], [("website", n) for n in ("Beta Properties", "Gamma Title")])
+        self.assertEqual(rep["spend"]["fakeweb"]["used"], 2)               # two searches spent, not four
+        self.assertEqual([r["firm"] for r in self.rows()], ["Beta Properties"])
+        self.assertTrue(pipeline.EXCLUDE_BEFORE_SEARCH)
+
+    def test_excluded_firms_do_not_use_up_max_firms_or_the_cap(self):
+        p = self.profile(exclude_companies=["Alpha Homes"], max_firms=1, caps={"fakeweb": 1, "freepeople": 10, "paidpeople": 10})
+        rep = pipeline.run(p, self.out, log=lambda *_: None, env_check=False)
+        self.assertEqual(rep["firms"], 1)
+        self.assertEqual(self.web.calls, [("website", "Beta Properties")])     # the one search went to a firm that can be used
+
+    def test_the_engines_exclusion_rule_is_the_one_asked(self):
+        """An engine's is_excluded replaces the basic rule, so what is skipped before the search is what its filter_firms drops after."""
+        import types
+        from leadforge import plugins
+        eng = types.ModuleType("fake_engine_exclude")
+        eng.is_excluded = lambda firm, profile: firm.name.startswith("Beta")
+        import sys
+        sys.modules["fake_engine_exclude"] = eng
+        self.addCleanup(sys.modules.pop, "fake_engine_exclude", None)
+        with mock.patch.dict(os.environ, {"LEADFORGE_ENGINE": "fake_engine_exclude"}):
+            self.assertIs(plugins.load()["is_excluded"], eng.is_excluded)
+            pipeline.run(self.profile(), self.out, log=lambda *_: None, env_check=False)
+        self.assertNotIn(("website", "Beta Properties"), self.web.calls)
+        self.assertIn(("website", "Alpha Homes"), self.web.calls)
+
     def test_website_cap_stops_the_firm_list(self):
         p = self.profile(caps={"fakeweb": 1, "freepeople": 10, "paidpeople": 10})
         rep = pipeline.run(p, self.out, log=lambda *_: None, env_check=False)

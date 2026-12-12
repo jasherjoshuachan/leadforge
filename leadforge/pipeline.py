@@ -240,9 +240,13 @@ def _hunter_firms(profile, hooks, call, log):
     return [f for f in hooks["filter_firms"](uniq, profile) if not hooks["already_seen"](f)]
 
 
+EXCLUDE_BEFORE_SEARCH = True       # a firm in exclude_companies costs no website search (callers that size a run by it can check this)
+
+
 def _records_firms(profile, hooks, call, log, errors):
     """Firms from public records (biggest first, spread across states), each given a website by one search, kept only if
-    the firm filter and the seen list let it through. Stops at max_firms or when the website service's cap is used."""
+    the firm filter and the seen list let it through. Stops at max_firms or when the website service's cap is used.
+    A firm the seen list or exclude_companies already names is skipped before its search is spent."""
     from . import records
     rc = profile["records"]
     try:
@@ -264,6 +268,8 @@ def _records_firms(profile, hooks, call, log, errors):
             break
         if hooks["already_seen"](f) or (f.legal_name and hooks["already_seen"](Firm(f.legal_name, ""))):
             continue                                 # by name (trading and filed), before a search is spent
+        if hooks["is_excluded"](f, profile):
+            continue                                 # excluded companies (e.g. firms an earlier run searched) cost nothing either
         try:
             got = call(web.website, f.name, f.city, f.state, **web_kw)
         except CapReached:
