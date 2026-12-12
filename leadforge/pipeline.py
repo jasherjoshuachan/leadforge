@@ -94,6 +94,9 @@ def check_profile(profile, env_check=True):
             share_for(profile, time.strftime("%Y-%m"))
         except ProfileError as e:
             problems.append(str(e))
+    ww = profile.get("website_words")
+    if ww is not None and not (isinstance(ww, list) and all(isinstance(w, str) and len(w.strip()) >= 3 for w in ww)):
+        problems.append("website_words: a list of words of 3+ letters, e.g. [\"real estate\", \"apartments\"]")
     for c in profile.get("cities", []):
         if not (isinstance(c, list) and len(c) == 2):
             problems.append(f"cities: each entry is [\"TX\", \"Dallas\"], not {c!r}")

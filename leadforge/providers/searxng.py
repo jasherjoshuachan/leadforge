@@ -117,16 +117,15 @@ def name_match(name, domain):
     return max((_match(w, stem) for w in _names(name)), default=0) if stem else 0
 
 
-def _rest_missing(name, host, text, city="", words=()):
+def _rest_missing(name, host, text, trade_words=()):
     """True when the firm's name has further distinctive words (after the first) and none of them is in the domain or the
-    result's title/snippet: 'Sample Residential' -> a health insurer's sample.com. The firm's own city in the snippet, or
-    one of the campaign's trade words ("real estate", "apartments"), also counts as the rest: filed names often carry a
-    tail the site never uses ("Sample Asset Management" whose site says "Sample Real Estate ... headquartered in Dallas")."""
+    result's title/snippet: 'Sample Residential' -> a health insurer's sample.com. One of the campaign's trade words
+    ("real estate", "apartments") in the result also counts as the rest: filed names often carry a tail the site never
+    uses ("Sample Asset Management" whose site says "Sample Real Estate"). Not the firm's city: the search already asks
+    for it, so a wrong site's snippet mentions it too."""
     stem = registrable(host).split(".")[0].replace("-", "")
     text = (text or "").lower()
-    if city and re.search(r"\b" + re.escape(city.lower()) + r"\b", text):
-        return False
-    if any(w and re.search(r"\b" + re.escape(w.lower()), text) for w in words):
+    if any(re.search(r"\b" + re.escape(w.lower()), text) for w in trade_words if len(w) >= 3):
         return False
     for words in _names(name):
         key = [w for w in words if w not in COMMON_WORDS and len(w) >= 4]
@@ -149,7 +148,7 @@ def website(firm_name, city="", state="", http=None, budget=None, words=()):
         if not firm_site(host):
             continue
         s = name_match(firm_name, host)
-        if s and _rest_missing(firm_name, host, (it.get("title") or "") + " " + (it.get("content") or ""), city, words):
+        if s and _rest_missing(firm_name, host, (it.get("title") or "") + " " + (it.get("content") or ""), words):
             s = 0
         if s > best[1]:
             best = (registrable(host), s)

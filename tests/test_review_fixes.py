@@ -34,6 +34,13 @@ class ProfileCheck(unittest.TestCase):
                 pipeline.check_profile({**self.base, **extra}, env_check=False)
             self.assertIn(needle, str(c.exception))
 
+    def test_website_words_must_be_a_list_of_words(self):
+        pipeline.check_profile({**self.base, "website_words": ["real estate", "apartment"]}, env_check=False)
+        for bad in ("real estate", ["re"], [1], ["real estate", ""]):
+            with self.assertRaises(pipeline.ProfileError) as c:
+                pipeline.check_profile({**self.base, "website_words": bad}, env_check=False)
+            self.assertIn("website_words", str(c.exception))
+
     def test_missing_key_refused_before_spending(self):
         os.environ.pop("SKRAPP_API_KEY", None)
         with self.assertRaises(pipeline.ProfileError) as c:
