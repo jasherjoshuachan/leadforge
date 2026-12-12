@@ -33,6 +33,17 @@ class SearxngConnector(unittest.TestCase):
         self.assertEqual(len(http.urls), len(searxng.QUERIES))
         self.assertTrue(all(u.startswith("http://127.0.0.1:8888/search?") and "format=json" in u for u in http.urls))
 
+    def test_a_website_search_is_logged_by_firm_name(self):
+        """engine tools read <run>/spend.jsonl for 'website <firm name>' lines to know which firms a run already searched
+        (including those with no website); this pins that format."""
+        import json
+        import tempfile
+        log = os.path.join(tempfile.mkdtemp(), "spend.jsonl")
+        b = Budget({"searxng": 5}, log_path=log, strict=True)
+        searxng.website("Example Holdings LLC", "Dallas", "TX", http=Fake(), budget=b)
+        with open(log) as fh:
+            self.assertEqual([json.loads(x)["what"] for x in fh], ["website Example Holdings LLC"])
+
     def test_every_query_counts_against_the_cap(self):
         b = Budget({"searxng": 1}, strict=True)
         with self.assertRaises(CapReached):
