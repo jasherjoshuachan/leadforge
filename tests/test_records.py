@@ -275,6 +275,24 @@ class Website(unittest.TestCase):
         self.assertEqual(searxng.website("Zqxview Residential", http=Fake()), ("zqxviewliving.com", 2))
 
     @mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888"})
+    def test_website_accepts_a_filed_tail_the_site_does_not_use(self):
+        class Fake:
+            def request(self, method, url, **kw):
+                return {"results": [{"url": "https://www.qorvale.com/", "title": "Qorvale Real Estate Investment",
+                                     "content": "a real estate company headquartered in Dallas"}]}
+        self.assertEqual(searxng.website("Qorvale Asset Management", http=Fake()), ("", 0))            # as before
+        self.assertEqual(searxng.website("Qorvale Asset Management", "Dallas", "TX", http=Fake()), ("qorvale.com", 2))
+        self.assertEqual(searxng.website("Qorvale Asset Management", words=["real estate"], http=Fake()), ("qorvale.com", 2))
+        self.assertEqual(searxng.website("Qorvale Asset Management", "Austin", "TX", words=["apartments"], http=Fake()), ("", 0))
+
+    @mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888"})
+    def test_website_trade_words_do_not_let_another_trade_in(self):
+        class Fake:
+            def request(self, method, url, **kw):
+                return {"results": [{"url": "https://www.zqxview.com/", "title": "Zqxview Health | Insurance plans"}]}
+        self.assertEqual(searxng.website("Zqxview Residential", "Dallas", "TX", words=["real estate", "apartments"], http=Fake()), ("", 0))
+
+    @mock.patch.dict(os.environ, {"SEARXNG_URL": "http://127.0.0.1:8888"})
     def test_website_picks_the_firms_own_site_and_counts_one_search(self):
         class Fake:
             urls = []

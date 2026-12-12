@@ -253,6 +253,7 @@ def _records_firms(profile, hooks, call, log, errors):
         return []
     log(f"records: {len(built)} firms in {','.join(profile.get('states', [])) or 'all states'}")
     web = ALL[profile.get("website_service", "searxng")]
+    web_kw = {"words": profile["website_words"]} if profile.get("website_words") else {}    # trade words, see searxng.website
     limit = profile.get("max_firms", 20)
     picked, doms = [], set()
     for f in _spread(built, len(built)):
@@ -261,7 +262,7 @@ def _records_firms(profile, hooks, call, log, errors):
         if hooks["already_seen"](f) or (f.legal_name and hooks["already_seen"](Firm(f.legal_name, ""))):
             continue                                 # by name (trading and filed), before a search is spent
         try:
-            got = call(web.website, f.name, f.city, f.state)
+            got = call(web.website, f.name, f.city, f.state, **web_kw)
         except CapReached:
             break
         if not got or not got[0] or got[0] in doms:
