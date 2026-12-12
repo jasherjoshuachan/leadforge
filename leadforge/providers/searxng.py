@@ -117,11 +117,16 @@ def name_match(name, domain):
     return max((_match(w, stem) for w in _names(name)), default=0) if stem else 0
 
 
-def _rest_missing(name, host, text):
+def _rest_missing(name, host, text, trade_words=()):
     """True when the firm's name has further distinctive words (after the first) and none of them is in the domain or the
-    result's title/snippet: 'Sample Residential' -> a health insurer's sample.com."""
+    result's title/snippet: 'Sample Residential' -> a health insurer's sample.com. One of the campaign's trade words
+    ("real estate", "apartments") in the result also counts as the rest: filed names often carry a tail the site never
+    uses ("Sample Asset Management" whose site says "Sample Real Estate"). Not the firm's city: the search already asks
+    for it, so a wrong site's snippet mentions it too."""
     stem = registrable(host).split(".")[0].replace("-", "")
     text = (text or "").lower()
+    if any(re.search(r"\b" + re.escape(w.lower()), text) for w in trade_words if len(w) >= 3):
+        return False
     for words in _names(name):
         key = [w for w in words if w not in COMMON_WORDS and len(w) >= 4]
         rest = key[1:]
@@ -130,9 +135,9 @@ def _rest_missing(name, host, text):
     return True
 
 
-def website(firm_name, city="", state="", http=None, budget=None):
+def website(firm_name, city="", state="", http=None, budget=None, words=()):
     """One search for '<name> <city> <state>'; the best-matching own-site domain among the first 10 results, or ''.
-    Returns (domain, strength 0-2)."""
+    Returns (domain, strength 0-2). words: the campaign's trade words (profile `website_words`), see _rest_missing."""
     q = re.sub(r",?\s*\b(inc|llc|l\.l\.c|ltd|lp|l\.p|corp|co)\b\.?", "", firm_name, flags=re.I)
     q = " ".join(x for x in (re.sub(r"\bd\.?/?b\.?/?a\.?\b", " ", q, flags=re.I).strip(" ,."), city, state) if x)
     if budget:
@@ -143,7 +148,7 @@ def website(firm_name, city="", state="", http=None, budget=None):
         if not firm_site(host):
             continue
         s = name_match(firm_name, host)
-        if s and _rest_missing(firm_name, host, (it.get("title") or "") + " " + (it.get("content") or "")):
+        if s and _rest_missing(firm_name, host, (it.get("title") or "") + " " + (it.get("content") or ""), words):
             s = 0
         if s > best[1]:
             best = (registrable(host), s)

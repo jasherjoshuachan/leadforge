@@ -94,6 +94,9 @@ def check_profile(profile, env_check=True):
             share_for(profile, time.strftime("%Y-%m"))
         except ProfileError as e:
             problems.append(str(e))
+    ww = profile.get("website_words")
+    if ww is not None and not (isinstance(ww, list) and all(isinstance(w, str) and len(w.strip()) >= 3 for w in ww)):
+        problems.append("website_words: a list of words of 3+ letters, e.g. [\"real estate\", \"apartments\"]")
     for c in profile.get("cities", []):
         if not (isinstance(c, list) and len(c) == 2):
             problems.append(f"cities: each entry is [\"TX\", \"Dallas\"], not {c!r}")
@@ -253,6 +256,7 @@ def _records_firms(profile, hooks, call, log, errors):
         return []
     log(f"records: {len(built)} firms in {','.join(profile.get('states', [])) or 'all states'}")
     web = ALL[profile.get("website_service", "searxng")]
+    web_kw = {"words": profile["website_words"]} if profile.get("website_words") else {}    # trade words, see searxng.website
     limit = profile.get("max_firms", 20)
     picked, doms = [], set()
     for f in _spread(built, len(built)):
@@ -261,7 +265,7 @@ def _records_firms(profile, hooks, call, log, errors):
         if hooks["already_seen"](f) or (f.legal_name and hooks["already_seen"](Firm(f.legal_name, ""))):
             continue                                 # by name (trading and filed), before a search is spent
         try:
-            got = call(web.website, f.name, f.city, f.state)
+            got = call(web.website, f.name, f.city, f.state, **web_kw)
         except CapReached:
             break
         if not got or not got[0] or got[0] in doms:
