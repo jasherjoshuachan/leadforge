@@ -54,6 +54,11 @@ class Names(unittest.TestCase):
         self.assertEqual(pipeline.split_name("John Smith Jr."), ("John", "Smith"))
         self.assertEqual(pipeline.split_name("Hon. Jon C. Porter"), ("Jon", "Porter"))
         self.assertEqual(pipeline.split_name("Rev Mary Ann Lee"), ("Mary", "Lee"))
+        self.assertEqual(pipeline.split_name("Hon Lam Chan"), ("Hon", "Chan"))
+        self.assertEqual(pipeline.split_name("Hon Lam"), ("Hon", "Lam"))
+        self.assertEqual(pipeline.split_name("Honorable Jane Roe"), ("Jane", "Roe"))
+        self.assertIsNone(pipeline.split_name("Sir Jones"))
+        self.assertIsNone(pipeline.split_name("Miss Smith"))
         self.assertIsNone(pipeline.split_name(""))
         self.assertIsNone(pipeline.split_name("#"))
 
