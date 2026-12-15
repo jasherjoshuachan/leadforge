@@ -106,6 +106,29 @@ def xlsx_rows(data):
             yield [cells.get(i, "") for i in range(max(cells) + 1)]
 
 
+def iso_date(s):
+    """'10/02/2015', '2015-10-02T00:00:00.000', '20151002' or an Excel day number -> '2015-10-02'; '' when it is none of them."""
+    s = (s or "").strip()
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", s)
+    if m:
+        mo, d, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$", s) or re.match(r"^(\d{4})(\d{2})(\d{2})$", s)
+        if m:
+            y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        elif re.match(r"^\d{5}(\.\d+)?$", s):                     # an Excel serial day (1899-12-30 is day 0)
+            import datetime
+            try:
+                return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(s)))).isoformat()
+            except (OverflowError, ValueError):
+                return ""
+        else:
+            return ""
+    if not (1800 <= y <= 2100 and 1 <= mo <= 12 and 1 <= d <= 31):
+        return ""
+    return f"{y:04d}-{mo:02d}-{d:02d}"
+
+
 def digits(s):
     return re.sub(r"\D", "", s or "")
 
@@ -117,4 +140,4 @@ def to_int(s):
         return 0
 
 
-__all__ = ["fetch", "unzip_csv", "rows", "xlsx_rows", "digits", "to_int", "DownloadError", "UA", "BROWSER_UA"]
+__all__ = ["fetch", "unzip_csv", "rows", "xlsx_rows", "digits", "to_int", "iso_date", "DownloadError", "UA", "BROWSER_UA"]

@@ -21,8 +21,8 @@ from . import plugins
 ACRONYMS = {"ceo", "coo", "cfo", "cio", "evp", "svp", "vp"}
 SUFFIX_WORDS = {"jr", "sr", "ii", "iii", "iv", "md", "phd", "cpa", "mba", "esq", "pe", "cfa", "cpm", "ccim"}
 COLS = ["name", "title", "firm", "domain", "state", "headcount", "linkedin", "email", "email_status", "email_verdict", "email_source",
-        "confidence", "vet", "source", "evidence"]
-KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng": ("SEARXNG_URL",), "teampage": ("SEARXNG_URL",), "smtpcheck": ("SMTPCHECK_SSH",), "patterns": ("SMTPCHECK_SSH",), "tavily": ("TAVILY_API_KEY",),
+        "confidence", "vet", "source", "evidence", "licence", "founded", "age_source", "age_kind", "owner_source"]
+KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng": ("SEARXNG_URL",), "teampage": ("SEARXNG_URL",), "licence_holder": ("SEARXNG_URL",), "smtpcheck": ("SMTPCHECK_SSH",), "patterns": ("SMTPCHECK_SSH",), "tavily": ("TAVILY_API_KEY",),
         "firecrawl": ("FIRECRAWL_API_KEY",), "snov": ("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET"), "skrapp": ("SKRAPP_API_KEY",),
         "tomba": ("TOMBA_API_KEY", "TOMBA_SECRET"), "icypeas": ("ICYPEAS_API_KEY",), "kickbox": ("KICKBOX_API_KEY",),
         "emailable": ("EMAILABLE_API_KEY",), "quickemailverification": ("QUICKEMAILVERIFICATION_API_KEY",)}
@@ -68,6 +68,13 @@ def check_profile(profile, env_check=True):
             problems.append("firms_source records reads whole states: use states, not cities")
         if not profile.get("states"):
             problems.append("firms_source records needs a non-empty states list (records are never searched nationwide by accident)")
+        if rc.get("licence_first"):
+            if not rc.get("licences"):
+                problems.append("records.licence_first needs records.licences, e.g. [\"cslb\", \"tdlr\"]")
+            if not rc.get("min_staff"):
+                problems.append("records.licence_first needs records.min_staff: a size is required, an unsized firm is dropped")
+            if rc.get("keep_unsized"):
+                problems.append("records.licence_first drops firms with no size record: keep_unsized cannot be on")
         for k in ("naics", "years", "licences"):
             if k in rc and not isinstance(rc[k], list):
                 problems.append(f"records.{k} must be a list, e.g. [\"{ {'naics': '531', 'years': '2024', 'licences': 'tdlr'}[k] }\"]")
@@ -244,22 +251,27 @@ def _hunter_firms(profile, hooks, call, log):
 EXCLUDE_BEFORE_SEARCH = True       # a firm in exclude_companies costs no website search (callers that size a run by it can check this)
 
 
-def _records_firms(profile, hooks, call, log, errors):
+def _records_firms(profile, hooks, call, log, errors, funnel=None):
     """Firms from public records (biggest first, spread across states), each given a website by one search, kept only if
     the firm filter and the seen list let it through. Stops at max_firms or when the website service's cap is used.
     A firm the seen list or exclude_companies already names is skipped before its search is spent."""
     from . import records
     rc = profile["records"]
+    stats = funnel if funnel is not None else {}
     try:
         built = records.build(rc["data_dir"], profile.get("states", []), rc.get("naics", []), rc.get("min_staff", 0),
                               rc.get("years", ["2024"]), rc.get("osha_year", "2024"), rc.get("licences", []),
                               rc.get("classification", "C-20"), rc.get("keep_unsized", False), rc.get("require_licence", False),
-                              rc.get("max_staff", 0))
+                              rc.get("max_staff", 0), licence_first=rc.get("licence_first", False),
+                              licence_dir=rc.get("licence_dir"), trade_codes=tuple(rc.get("trade_codes") or records.TRADE_CODES),
+                              entity_age=rc.get("entity_age", False), stats=stats)
     except (OSError, ValueError, KeyError) as e:
         msg = f"records: {str(e)[:160]}"
         log(msg); errors.append(msg)
         return []
     log(f"records: {len(built)} firms in {','.join(profile.get('states', [])) or 'all states'}")
+    if rc.get("licence_first"):
+        log("records funnel: " + json.dumps(stats, sort_keys=True))
     web = ALL[profile.get("website_service", "searxng")]
     web_kw = {"words": profile["website_words"]} if profile.get("website_words") else {}    # trade words, see searxng.website
     limit = profile.get("max_firms", 20)
@@ -295,6 +307,7 @@ def _run(profile, out_dir, http, log):
                     monthly_caps=profile.get("monthly_caps"), who=profile.get("name", ""),
                     share=share_for(profile, ledger.month) if ledger else None)
     errors = []
+    funnel = {}                                      # what each step kept, written to report.json for a human read
 
     def call(fn, *a, soft_cap=False, **kw):
         try:
@@ -310,7 +323,7 @@ def _run(profile, out_dir, http, log):
             return None
 
     if profile.get("firms_source", "hunter") == "records":
-        firms = _records_firms(profile, hooks, call, log, errors)
+        firms = _records_firms(profile, hooks, call, log, errors, funnel)
         from . import records
         records.write_csv(firms, os.path.join(out_dir, "firms.csv"))     # the firms searched, for the human read
     else:
@@ -340,6 +353,10 @@ def _run(profile, out_dir, http, log):
                     kw = {"titles": profile["titles_query"]} if profile.get("titles_query") else {}
                     if getattr(svc, "NEEDS_DOMAIN", False):
                         kw["domain"] = f.domain
+                    if getattr(svc, "NEEDS_CONTACT", False):
+                        kw["contact"], kw["contact_role"] = f.contact, f.contact_role
+                        if getattr(svc, "usable_contact", lambda *a: True)(f.contact, f.contact_role):
+                            funnel["record_contacts_tried"] = funnel.get("record_contacts_tried", 0) + 1
                     cands = call(svc.people, f.name, soft_cap=True, **kw)
                     if cands == "capped":
                         capped.add(svc.NAME)
@@ -360,6 +377,10 @@ def _run(profile, out_dir, http, log):
                     row["headcount"] = f.headcount        # Hunter band ("201-500|...") or what the record says ("250 active in plan (2024)")
                     row["confidence"] = p.extra.get("confidence", "check")
                     row["vet"] = p.extra.get("vet", "")
+                    row["licence"], row["founded"], row["age_source"], row["age_kind"] = f.licence, f.founded, f.age_source, f.age_kind
+                    row["owner_source"] = p.extra.get("owner_source", "")
+                    if row["owner_source"]:
+                        funnel["owners_confirmed"] = funnel.get("owners_confirmed", 0) + 1
                     nm = split_name(p.name)
                     if finders and nm:
                         _email(row, nm, f.domain, finders, verifiers, capped, call)
@@ -372,7 +393,7 @@ def _run(profile, out_dir, http, log):
         from . import records
         records.write_csv(searched, os.path.join(out_dir, "firms.csv"))   # so a later run can leave these firms out (runs.earlier_firms)
     report = {"at": time.strftime("%Y-%m-%d %H:%M"), "engine": hooks["engine"] or "basic", "firms": len(firms),
-              "candidates": n, "errors": errors, "spend": budget.report(), "file": path,
+              "candidates": n, "errors": errors, "spend": budget.report(), "file": path, "records_funnel": funnel,
               "month": ledger.report() if ledger else None, "campaign": profile.get("name", "")}
     with open(os.path.join(out_dir, "report.json"), "w") as fh:
         json.dump(report, fh, indent=1)
