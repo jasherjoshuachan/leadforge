@@ -18,6 +18,7 @@ from . import smtpcheck
 NAME = "patterns"
 CAPABILITIES = ("email_find",)
 ALSO_SPENDS = ("smtpcheck",)          # check_profile asks for this cap (and its monthly cap) too
+OWN_CAP_NOT_NEEDED = True             # it spends nothing under its own name: only smtpcheck is counted
 SHAPES = ("{first}.{last}", "{f}{last}", "{first}", "{first}{last}")
 MAX_TRIES = len(SHAPES)
 

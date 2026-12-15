@@ -79,12 +79,35 @@ class Patterns(unittest.TestCase):
     def test_profile_check_asks_for_the_smtpcheck_cap(self):
         prof = {"states": ["TX"], "industry": "Real Estate", "email_finder": ["patterns"], "email_verifier": ["smtpcheck"],
                 "caps": {"hunter_discover": 1, "tavily": 1, "patterns": 1}}
+        prof["caps"] = {"hunter_discover": 1, "tavily": 1}
         with self.assertRaises(ProfileError) as e:
             check_profile(prof, env_check=False)
         self.assertIn("no cap for 'smtpcheck'", str(e.exception))
+        self.assertNotIn("no cap for 'patterns'", str(e.exception))      # it spends only smtpcheck units
         prof["caps"]["smtpcheck"] = 5
         check_profile(prof, env_check=False)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HunterRunWritesFirmsCsv(unittest.TestCase):
+    """A later scheduled run leaves out the firms an earlier one searched, so a Hunter run must list them like a records run."""
+
+    def test_firms_csv_lists_the_firms_people_were_looked_up_for(self):
+        import csv, os, tempfile
+        from leadforge import pipeline
+        from leadforge.demo import FakeHTTP
+        env = dict(os.environ)
+        os.environ.update(LEADFORGE_ENGINE="basic", TAVILY_API_KEY="x", HUNTER_API_KEY="x")
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                p = {"states": ["TX"], "people_service": "tavily", "caps": {"hunter_discover": 1, "tavily": 50}}
+                rep = pipeline.run(p, d, http=FakeHTTP(), log=lambda *_: None, env_check=False)
+                with open(os.path.join(d, "firms.csv"), newline="") as fh:
+                    rows = list(csv.DictReader(fh))
+        finally:
+            os.environ.clear(); os.environ.update(env)
+        self.assertEqual(len(rows), rep["firms"])
+        self.assertTrue(rows and all(r["name"] for r in rows))

@@ -109,7 +109,8 @@ def check_profile(profile, env_check=True):
         if cap not in ALL[svc].CAPABILITIES:
             problems.append(f"{step}: '{svc}' cannot do {cap}")
         cap_key = "hunter_discover" if step == "hunter_discover" else svc
-        for key in (cap_key,) + tuple(getattr(ALL[svc], "ALSO_SPENDS", ())):
+        own = () if getattr(ALL[svc], "OWN_CAP_NOT_NEEDED", False) else (cap_key,)     # a service that spends only others' units
+        for key in own + tuple(getattr(ALL[svc], "ALSO_SPENDS", ())):
             if key not in caps:
                 problems.append(f"{step}: no cap for '{key}' in caps")
             if profile.get("ledger_dir") and key not in (profile.get("monthly_caps") or {}):
@@ -321,6 +322,7 @@ def _run(profile, out_dir, http, log):
     path = os.path.join(out_dir, "candidates.csv")
     n = 0
     capped = set()
+    searched = []                                    # firms people were looked up for (written to firms.csv for a Hunter run too)
     with open(path, "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=COLS, extrasaction="ignore")
         w.writeheader()
@@ -330,6 +332,7 @@ def _run(profile, out_dir, http, log):
                 # (e.g. ["searxng", "serpapi"]: the free search first, the paid one for the rest)
                 if all(s.NAME in capped for s in people_svcs):
                     break
+                searched.append(f)
                 vetted = []
                 for svc in people_svcs:
                     if svc.NAME in capped:
@@ -365,6 +368,9 @@ def _run(profile, out_dir, http, log):
                     n += 1
         except CapReached:
             pass
+    if profile.get("firms_source", "hunter") != "records":
+        from . import records
+        records.write_csv(searched, os.path.join(out_dir, "firms.csv"))   # so a later run can leave these firms out (runs.earlier_firms)
     report = {"at": time.strftime("%Y-%m-%d %H:%M"), "engine": hooks["engine"] or "basic", "firms": len(firms),
               "candidates": n, "errors": errors, "spend": budget.report(), "file": path,
               "month": ledger.report() if ledger else None, "campaign": profile.get("name", "")}
