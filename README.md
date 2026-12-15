@@ -85,7 +85,7 @@ python3 -m leadforge records firms data hvac.csv --states TX,CA --min-staff 30 -
 ```
 
 * `cslb` carries the licence issue date. `tdlr` (Texas) carries none; with `entity_age` a Texas firm with no licence date takes the
-  charter date of the one Texas entity of its name (`txentity`, Comptroller open data), a weaker proof that a campaign may or may
+  charter date of the one Texas entity whose name is exactly the licensed business's (`txentity`, Comptroller open data), a weaker proof that a campaign may or may
   not accept. Florida (DBPR) and Arizona (ROC) publish their lists behind a bot challenge and are not read.
 * `licence_holder` (people service) makes a lead of the person the licence record names only when a second source confirms the
   title: the person's own LinkedIn profile showing a top title at this firm, or the firm's own team page printing the name next to

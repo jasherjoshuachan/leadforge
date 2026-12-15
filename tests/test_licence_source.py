@@ -90,14 +90,35 @@ class Joins(unittest.TestCase):
         self.assertEqual((out[0].contact, out[0].contact_role), ("Jane Roe", "licence holder"))
 
     def test_texas_entity_age_fills_only_a_firm_with_no_licence_date_and_one_clear_answer(self):
-        a, b, c, d = (Firm("Alpha Air Inc", "", state="TX"), Firm("Beta Air", "", state="TX"), Firm("Gamma Air", "", state="TX"),
+        a, b, c, d = (Firm("Alpha Air Inc", "", state="TX"), Firm("Beta Air", "", state="TX"), Firm("Gamma Air", "", state="TX", licence_name="GAMMA AIR HEATING"),
                       Firm("Delta Air", "", state="TX", founded="2015-01-01", age_source="x"))
-        ch = [("ALPHA AIR, INC.", "Austin", "1990-05-01"), ("BETA AIR LLC", "Austin", "2000-01-01"), ("BETA AIR LLC", "Waco", "2020-01-01")]
+        ch = [("ALPHA AIR, INC.", "Austin", "1990-05-01"), ("BETA AIR LLC", "Austin", "2000-01-01"), ("BETA AIR LLC", "Waco", "2020-01-01"),
+              ("GAMMA AIR COMPANY", "Austin", "1980-01-01")]
         stats = {}
         records.add_entity_ages([a, b, c, d], ch, stats)
         self.assertEqual((a.founded, b.founded, c.founded, d.founded), ("1990-05-01", "", "", "2015-01-01"))
         self.assertIn("Comptroller", a.age_source)
         self.assertEqual((a.age_kind, d.age_kind, stats["age_from_entity"]), ("entity", "", 1))
+
+    def test_the_entity_name_must_be_exactly_the_licensed_businesss_not_a_longer_or_shorter_one(self):
+        """The date is the licence's business name, matched exactly (legal endings aside): a charter for 'Alpha Air Heating Inc' is not
+        'Alpha Air', and a firm whose filed name differs from its licence name is matched on the licence name."""
+        a = Firm("Alpha Air Inc", "", state="TX")
+        b = Firm("Delta Holdings", "", state="TX", licence_name="DELTA AIR LLC")
+        c = Firm("Omega Air", "", state="TX")
+        records.add_entity_ages([a, b, c], [("ALPHA AIR HEATING INC", "Austin", "1980-01-01"), ("DELTA AIR, L.L.C.", "Austin", "1995-02-03"),
+                                            ("DELTA HOLDINGS INC", "Austin", "1970-01-01"), ("OMEGA", "Austin", "1960-01-01")])
+        self.assertEqual((a.founded, b.founded, c.founded), ("", "1995-02-03", ""))
+
+    def test_only_texas_firms_take_an_entity_date(self):
+        ca = Firm("Alpha Air Inc", "", state="CA")
+        records.add_entity_ages([ca], [("ALPHA AIR INC", "Austin", "1990-05-01")])
+        self.assertEqual(ca.founded, "")
+
+    def test_a_joined_firm_remembers_the_licence_name(self):
+        out = records.join_licences([sized("Cool Air Mechanical Inc", 80, state="TX", code="238220")],
+                                    [[lic("COOL AIR MECHANICAL, INC.", state="TX", source="tdlr")]])
+        self.assertEqual(out[0].licence_name, "COOL AIR MECHANICAL, INC.")
 
     def test_entity_charters_read_only_texas_entities_with_a_date(self):
         p = os.path.join(tempfile.mkdtemp(), "e.csv")

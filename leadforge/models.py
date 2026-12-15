@@ -24,6 +24,7 @@ class Firm:
     licence: str = ""            # state licence number (cslb, tdlr)
     founded: str = ""            # ISO date a public record proves the firm existed by (licence issue date, entity charter date)
     age_source: str = ""         # which record that date came from, in words ("CSLB licence 1007876 issued 2015-10-02")
+    licence_name: str = ""       # the business name on the licence that matched (what an entity charter must match exactly)
     age_kind: str = ""           # "licence" (issued to the business) or "entity" (the legal entity's charter date): how strong the proof is
 
 

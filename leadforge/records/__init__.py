@@ -28,7 +28,7 @@ TRADE = r"\b(heating|cooling|air|conditioning|a c|hvac|plumbing|mechanical|servi
 # NAICS prefixes a licensed HVAC/mechanical firm may file under (construction, repair, wholesale, equipment)
 TRADE_CODES = ("23", "8113", "4237", "3334")
 COLS = ["name", "legal_name", "domain", "state", "city", "staff", "headcount", "code", "ein", "licence", "phone", "address", "contact",
-        "contact_role", "source", "founded", "age_source", "age_kind"]
+        "contact_role", "source", "founded", "age_source", "age_kind", "licence_name"]
 
 
 def name_key(name, loose=False):
@@ -67,7 +67,7 @@ def trading_name(name):
 
 
 def _fill(into, other):
-    for k in ("ein", "phone", "address", "contact", "contact_role", "city", "code", "domain", "licence", "founded", "age_source", "age_kind"):
+    for k in ("ein", "phone", "address", "contact", "contact_role", "city", "code", "domain", "licence", "founded", "age_source", "age_kind", "licence_name"):
         if not getattr(into, k) and getattr(other, k):
             setattr(into, k, getattr(other, k))
     if other.staff > into.staff:
@@ -234,6 +234,7 @@ def join_licences(sized, licences, trade_codes=TRADE_CODES, stats=None):
         lic = next((x for x in lics if _same_place(x.city, f.city)), None) or sorted(lics, key=lambda x: x.founded or "0000", reverse=True)[0]
         g = Firm(**as_dict(f))
         g.licence, g.founded, g.age_source, g.age_kind = lic.licence, lic.founded, lic.age_source, lic.age_kind
+        g.licence_name = lic.name
         g.contact, g.contact_role = lic.contact or g.contact, lic.contact_role if lic.contact else g.contact_role
         g.phone, g.address = g.phone or lic.phone, g.address or lic.address
         g.city = g.city or lic.city
@@ -244,21 +245,25 @@ def join_licences(sized, licences, trade_codes=TRADE_CODES, stats=None):
 
 
 def add_entity_ages(firms, charters, stats=None):
-    """Texas firms with no licence date get the charter date of the one Texas entity of that name (when the entity list has two
-    entities of one name with different dates, or none, the firm keeps no date: its age stays to be proven another way)."""
+    """Texas firms with no licence date get the charter date of the Texas entity whose name is EXACTLY the licensed business's name
+    (the name on the licence, else the firm's filed name; legal endings like Inc and LLC and a dba part are ignored, nothing else:
+    'Alpha Air Inc' never takes the date of 'Alpha Air Heating Inc'). When two entities of that exact name have different charter dates
+    (the entity's city may settle which) or none exists, the firm keeps no date: its age stays to be proven another way."""
     by = {}
     for name, city, date in charters:
-        by.setdefault(name_key(name, True), []).append((city, date))
+        k = name_key(name)
+        if k:
+            by.setdefault(k, []).append((city, date))
     n = 0
     for f in firms:
         if f.state != "TX" or f.founded:
             continue
-        hits = by.get(name_key(f.name, True), [])
+        hits = by.get(name_key(f.licence_name or f.name), [])
         same = [h for h in hits if _same_place(h[0], f.city)] or hits
         dates = {d for _, d in same}
         if len(dates) == 1:
             f.founded = dates.pop()
-            f.age_source = f"Texas entity charter date {f.founded} (Comptroller franchise taxpayer file)"
+            f.age_source = f"Texas entity charter date {f.founded} (Comptroller franchise taxpayer file, exact name match)"
             f.age_kind = "entity"
             n += 1
     if stats is not None:
