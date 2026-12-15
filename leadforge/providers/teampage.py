@@ -197,11 +197,9 @@ def linkedin_for(name, firm_name, http=None, budget=None):
     return "", "", ""
 
 
-def people(firm_name, titles=None, http=None, budget=None, domain=""):
-    """Decision-makers named on the firm's own site, each with a LinkedIn profile when one is found."""
-    if not domain:
-        return []
-    http = http or Transport()
+def site_people(http, budget, domain):
+    """(name, title, page url) for every decision-maker the firm's own pages print next to a top title, in page order; [] when the
+    site is unreachable or its robots.txt says no. Page reads are charged to the teampage cap."""
     base = "https://" + domain
     if budget:
         budget.spend(NAME, 1, "robots.txt " + domain)
@@ -226,8 +224,18 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
             if n.lower() not in {x[0].lower() for x in found}:
                 found.append((n, t))
                 where[n] = url
+    return [(n, t, where[n]) for n, t in found]
+
+
+def people(firm_name, titles=None, http=None, budget=None, domain=""):
+    """Decision-makers named on the firm's own site, each with a LinkedIn profile when one is found."""
+    if not domain:
+        return []
+    http = http or Transport()
+    found = site_people(http, budget, domain)
+    where = {n: u for n, _, u in found}
     out = []
-    for n, t in found[:MAX_PEOPLE]:
+    for n, t, _ in found[:MAX_PEOPLE]:
         link, role, snippet = linkedin_for(n, firm_name, http, budget)
         if not link:
             continue

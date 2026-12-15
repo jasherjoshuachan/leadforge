@@ -4,10 +4,15 @@ itself reported to a government body.
     form5500   DOL Form 5500 plan returns: name, EIN, address, phone, NAICS, active plan participants, signer
     osha300a   OSHA 300A injury summaries: name, EIN, address, NAICS, employees per site (summed per company)
     cslb       California contractor licences by class (C-20 = HVAC): name, address, phone
-    tdlr       Texas air-conditioning contractor licences: business, licence holder, county
+    tdlr       Texas air-conditioning contractor licences: business, licence holder, county (no issue date in the file)
+    txentity   Texas Comptroller franchise taxpayers: entity charter date, the age proof for a Texas firm with no licence date
 
 `combine` joins them: sized sources on EIN, then on name + state; licence lists add phone, address and the licence holder
 to a sized firm with the same name in the same state. Records have no website: step 2 (searxng.website) finds it.
+
+`build(..., licence_first=True)` turns that round: the licence lists are the firm universe (a licence proves the trade and, for
+cslb, the firm's age), and each licensed business needs a size from Form 5500 or OSHA 300A under the same name in the same
+state, else it is dropped (unknown size = drop). See `build_licence_first`.
 """
 import csv
 import glob
@@ -15,13 +20,15 @@ import os
 import re
 
 from ..models import Firm, as_dict
-from . import form5500, osha300a, cslb, tdlr
+from . import form5500, osha300a, cslb, tdlr, txentity
 
-SOURCES = {m.NAME: m for m in (form5500, osha300a, cslb, tdlr)}
+SOURCES = {m.NAME: m for m in (form5500, osha300a, cslb, tdlr, txentity)}
 LEGAL = r"\b(inc|incorporated|llc|l l c|ltd|limited|lp|l p|llp|co|corp|corporation|company|the|and)\b"
 TRADE = r"\b(heating|cooling|air|conditioning|a c|hvac|plumbing|mechanical|services?|contractors?|systems|enterprises)\b"
+# NAICS prefixes a licensed HVAC/mechanical firm may file under (construction, repair, wholesale, equipment)
+TRADE_CODES = ("23", "8113", "4237", "3334")
 COLS = ["name", "legal_name", "domain", "state", "city", "staff", "headcount", "code", "ein", "licence", "phone", "address", "contact",
-        "contact_role", "source"]
+        "contact_role", "source", "founded", "age_source", "age_kind"]
 
 
 def name_key(name, loose=False):
@@ -60,7 +67,7 @@ def trading_name(name):
 
 
 def _fill(into, other):
-    for k in ("ein", "phone", "address", "contact", "contact_role", "city", "code", "domain", "licence"):
+    for k in ("ein", "phone", "address", "contact", "contact_role", "city", "code", "domain", "licence", "founded", "age_source", "age_kind"):
         if not getattr(into, k) and getattr(other, k):
             setattr(into, k, getattr(other, k))
     if other.staff > into.staff:
@@ -127,9 +134,14 @@ def read_csv(path):
 
 
 def build(data_dir, states=(), naics=(), min_staff=0, years=("2024",), osha_year="2024", licences=(), classification="C-20",
-          keep_unsized=False, require_licence=False, max_staff=0):
+          keep_unsized=False, require_licence=False, max_staff=0, licence_first=False, licence_dir=None, trade_codes=TRADE_CODES,
+          entity_age=False, stats=None):
     """The firms list from files already downloaded under data_dir, biggest first. require_licence keeps only firms a
-    licence list confirmed (an industry code alone is self-reported: 238220 also holds plumbing and fire sprinklers)."""
+    licence list confirmed (an industry code alone is self-reported: 238220 also holds plumbing and fire sprinklers).
+    licence_first starts from the licence lists instead (build_licence_first); naics is not used then."""
+    if licence_first:
+        return build_licence_first(data_dir, states, min_staff, years, osha_year, licences, classification, licence_dir, trade_codes,
+                                   entity_age, max_staff, stats)
     if not os.path.isdir(os.path.expanduser(data_dir)):
         raise FileNotFoundError(f"records data_dir {data_dir} does not exist (run: leadforge records download ...)")
     data_dir = os.path.expanduser(data_dir)
@@ -164,4 +176,148 @@ def build(data_dir, states=(), naics=(), min_staff=0, years=("2024",), osha_year
     firms.sort(key=lambda f: -f.staff)
     for f in firms:
         f.legal_name, f.name = f.name, trading_name(f.name)
+    return firms
+
+
+
+def _same_place(a, b):
+    return bool(a and b and a.strip().lower() == b.strip().lower())
+
+
+def _plausible(sized, lic, trade_codes):
+    """A sized record with the licence's name in the same state is the same business when it is filed under a trade code or in
+    the same city: 'Smith Plumbing' must not take the staff of 'Smith Dental Inc'."""
+    return any((sized.code or "").startswith(c) for c in trade_codes) or _same_place(sized.city, lic.city)
+
+
+def join_licences(sized, licences, trade_codes=TRADE_CODES, stats=None):
+    """sized: Firms with staff (merged form5500 + osha300a). licences: lists of licence Firms (cslb, tdlr).
+    -> Firms: one per sized business that a licence names, carrying the licence number, issue date and holder.
+
+    The match is deliberately strict, because a wrong size makes a wrong lead: the same name in the same state, filed under a
+    trade code or in the same city ('Smith Plumbing' must not take the staff of 'Smith Dental Inc'); or, when only the name
+    without its trade words agrees ('Roe Brothers Plumbing & Air' / 'Roe Brothers Inc'), the same city as well. Licensed
+    businesses with no sized record are counted in stats[source]['unsized'] and are NOT returned (unknown size = drop); a name
+    that fits two different sized businesses is counted 'ambiguous' and dropped."""
+    stats = stats if stats is not None else {}
+    strict, loose = {}, {}
+    for f in sized:
+        k = (name_key(f.name), f.state)
+        if k[0]:
+            strict.setdefault(k, []).append(f)
+        k = (name_key(f.name, True), f.state)
+        if k[0]:
+            loose.setdefault(k, []).append(f)
+    won = {}                                              # id(sized firm) -> (sized firm, [licence firms that matched it])
+    for lst in licences:
+        for lic in lst:
+            st = stats.setdefault(lic.source, {"firms": 0, "sized": 0, "unsized": 0, "ambiguous": 0})
+            st["firms"] += 1
+            cands = [f for f in strict.get((name_key(lic.name), lic.state), []) if _plausible(f, lic, trade_codes)] if name_key(lic.name) else []
+            if not cands:
+                k = (name_key(lic.name, True), lic.state)
+                cands = [f for f in loose.get(k, []) if _same_place(f.city, lic.city)] if k[0] else []
+            if not cands:
+                st["unsized"] += 1
+                continue
+            if len(cands) > 1:                            # two businesses of one name: the licence's own city may settle which
+                here = [f for f in cands if _same_place(f.city, lic.city)]
+                cands = here if len(here) == 1 else cands
+            if len(cands) > 1:
+                st["ambiguous"] += 1
+                continue
+            st["sized"] += 1
+            won.setdefault(id(cands[0]), (cands[0], []))[1].append(lic)
+    out = []
+    for f, lics in won.values():
+        # several licences for one business: the licence in the firm's own city, else the youngest (the careful reading)
+        lic = next((x for x in lics if _same_place(x.city, f.city)), None) or sorted(lics, key=lambda x: x.founded or "0000", reverse=True)[0]
+        g = Firm(**as_dict(f))
+        g.licence, g.founded, g.age_source, g.age_kind = lic.licence, lic.founded, lic.age_source, lic.age_kind
+        g.contact, g.contact_role = lic.contact or g.contact, lic.contact_role if lic.contact else g.contact_role
+        g.phone, g.address = g.phone or lic.phone, g.address or lic.address
+        g.city = g.city or lic.city
+        g.code = g.code or lic.code
+        g.source = f.source + "+" + lic.source
+        out.append(g)
+    return out
+
+
+def add_entity_ages(firms, charters, stats=None):
+    """Texas firms with no licence date get the charter date of the one Texas entity of that name (when the entity list has two
+    entities of one name with different dates, or none, the firm keeps no date: its age stays to be proven another way)."""
+    by = {}
+    for name, city, date in charters:
+        by.setdefault(name_key(name, True), []).append((city, date))
+    n = 0
+    for f in firms:
+        if f.state != "TX" or f.founded:
+            continue
+        hits = by.get(name_key(f.name, True), [])
+        same = [h for h in hits if _same_place(h[0], f.city)] or hits
+        dates = {d for _, d in same}
+        if len(dates) == 1:
+            f.founded = dates.pop()
+            f.age_source = f"Texas entity charter date {f.founded} (Comptroller franchise taxpayer file)"
+            f.age_kind = "entity"
+            n += 1
+    if stats is not None:
+        stats["age_from_entity"] = n
+    return firms
+
+
+def build_licence_first(data_dir, states, min_staff, years=("2024", "2025"), osha_year="2024", licences=("cslb", "tdlr"),
+                        classification="C-20", licence_dir=None, trade_codes=TRADE_CODES, entity_age=False, max_staff=0, stats=None):
+    """The firms whose HVAC (or other trade) licence names them, sized by a federal record under the same name in the same state.
+    data_dir holds form5500/ and osha300a/; licence_dir (default data_dir) holds cslb/, tdlr/ and txentity/ (leadforge records
+    refresh). Every licence list asked for must be on disk. `stats` (a dict) is filled with the funnel: per licence list how many
+    licensed businesses there were, how many got a size, how many had none, plus founded / min_staff counts."""
+    data_dir = os.path.expanduser(data_dir)
+    lic_dir = os.path.expanduser(licence_dir or data_dir)
+    stats = stats if stats is not None else {}
+    states = [s.upper() for s in states]
+    if not licences:
+        raise ValueError("licence_first needs licences: a list such as [\"cslb\", \"tdlr\"]")
+    lic = []
+    for name in licences:
+        if name == "cslb":
+            lic.append([f for f in cslb.firms(os.path.join(lic_dir, "cslb", classification.lower() + "_by_county.csv"), classification)
+                        if not states or f.state in states])
+        elif name == "tdlr":
+            lic.append([f for f in tdlr.firms(os.path.join(lic_dir, "tdlr", "ltairref.csv")) if not states or f.state in states])
+        else:
+            raise ValueError(f"unknown licence list: {name} (cslb, tdlr)")
+    sized = []
+    if years:
+        sized.append(form5500.firms(data_dir, list(years), states, []))
+    oshas = sorted(glob.glob(os.path.join(data_dir, "osha300a", "*.csv")))
+    if osha_year and oshas:
+        sized.append(osha300a.firms(oshas[-1], osha_year, states, []))
+    if not sized:
+        raise ValueError("licence_first needs a size record: years (form5500) or osha_year (osha300a)")
+    merged = combine(sized, [])
+    firms = join_licences(merged, lic, trade_codes, stats)
+    stats["sized_total"] = len(firms)
+    firms = [f for f in firms if f.staff >= min_staff]
+    stats["under_min_staff"] = stats["sized_total"] - len(firms)
+    if max_staff:
+        firms = [f for f in firms if f.staff <= max_staff]
+    officers_csv = os.path.join(lic_dir, "cslb", "personnel.csv")
+    if "cslb" in licences and os.path.exists(officers_csv):
+        want = {f.licence for f in firms if f.state == "CA" and f.licence}
+        found = cslb.officers(officers_csv, want)
+        for f in firms:
+            if f.state == "CA" and f.licence in found and (not f.contact or f.contact_role == "signed the plan return"):
+                f.contact, f.contact_role = found[f.licence][0]
+    if entity_age:
+        ent = os.path.join(lic_dir, "txentity", "tx_entities.csv")
+        if os.path.exists(ent):
+            add_entity_ages(firms, txentity.charters(ent), stats)
+    stats["age_from_licence"] = sum(1 for f in firms if f.age_kind == "licence")
+    stats["with_founded"] = sum(1 for f in firms if f.founded)
+    stats["with_contact"] = sum(1 for f in firms if f.contact and f.contact_role != "signed the plan return")
+    firms.sort(key=lambda f: -f.staff)
+    for f in firms:
+        f.legal_name, f.name = f.name, trading_name(f.name)
+    stats["firms"] = len(firms)
     return firms

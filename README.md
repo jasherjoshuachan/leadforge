@@ -65,6 +65,35 @@ endings); the filed name stays in `legal_name`. `people_service` may be a list: 
 one before found nobody who passed vetting, so a free search can go first and a paid one fill the gaps. Website and
 people searches on the same service share its cap.
 
+### Licences first (trade contractors)
+
+For a trade where a state licence proves the business (HVAC), start from the licence lists instead of an industry code. Every
+licensed business needs a size from Form 5500 or OSHA 300A filed under the same name in the same state, else it is dropped
+(unknown size = drop); the match is strict (same name in a trade code or the same city; a name that agrees only without its
+trade words also needs the same city). The licence's issue date comes along as `founded` with `age_source` (a firm age proof
+a campaign can use); the licence holder or qualifying officer comes along as `contact`.
+
+```
+python3 -m leadforge records refresh DIR                         # cslb, tdlr, txentity: each downloaded at most once a week
+python3 -m leadforge records firms data hvac.csv --states TX,CA --min-staff 30 --licences cslb,tdlr --licence-first --licence-dir DIR --entity-age
+```
+
+```json
+{"firms_source": "records", "states": ["TX", "CA"], "people_service": ["licence_holder", "searxng", "teampage"],
+ "records": {"data_dir": "data", "licence_dir": "DIR", "licence_first": true, "licences": ["cslb", "tdlr"], "min_staff": 30,
+             "entity_age": true, "years": ["2024", "2025"], "osha_year": "2024"}}
+```
+
+* `cslb` carries the licence issue date. `tdlr` (Texas) carries none; with `entity_age` a Texas firm with no licence date takes the
+  charter date of the one Texas entity of its name (`txentity`, Comptroller open data), a weaker proof that a campaign may or may
+  not accept. Florida (DBPR) and Arizona (ROC) publish their lists behind a bot challenge and are not read.
+* `licence_holder` (people service) makes a lead of the person the licence record names only when a second source confirms the
+  title: the person's own LinkedIn profile showing a top title at this firm, or the firm's own team page printing the name next to
+  one. A record name alone is never a lead; a plan signer is not a licence holder.
+* The run's `report.json` has `records_funnel`: per licence list the licensed businesses, how many got a size, how many had none
+  or were ambiguous, plus firms with a date, record contacts tried and owners confirmed.
+* The files are public records of named people and businesses: they live under `DIR/<source>/` and are never committed.
+
 ## Change the target
 
 Nothing is tied to one industry. A profile (JSON) sets who you look for:

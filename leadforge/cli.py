@@ -5,7 +5,9 @@
   leadforge bakeoff PEOPLE.csv OUT_DIR --finders a,b --verifiers c,d [--cap N]
   leadforge demo OUT_DIR                      the whole pipeline on built-in sample data, no keys, no network
   leadforge records download SOURCE DATA_DIR  fetch a public-record file (form5500, osha300a, cslb, tdlr)
+  leadforge records refresh DATA_DIR [--sources cslb,tdlr,txentity] [--max-age-days 7] [--force]   weekly cache of the licence files
   leadforge records firms DATA_DIR OUT.csv --states TX,OH --naics 531 --min-staff 150 [--licences cslb,tdlr] [--websites N]
+  leadforge records firms DATA_DIR OUT.csv --states TX,CA --min-staff 30 --licences cslb,tdlr --licence-first [--licence-dir DIR]
                                               companies from those files, sized, joined, optionally with websites (searxng)
 """
 import argparse
@@ -83,16 +85,33 @@ def cmd_records_download(a):
         print(src.download(a.data_dir))
 
 
+def cmd_records_refresh(a):
+    from . import records
+    from .records import cache
+    names = _csv_list(a.sources) or list(cache.DEFAULT_SOURCES)
+    try:
+        res = cache.refresh(a.data_dir, names, a.max_age_days, a.force, log=lambda m: print(m, file=sys.stderr))
+    except ValueError as e:
+        sys.exit(str(e))
+    print(json.dumps(res, indent=1))
+    if not all(r["have_file"] for r in res.values()):
+        sys.exit("records refresh: no file for " + ", ".join(n for n, r in res.items() if not r["have_file"]))
+
+
 def cmd_records_firms(a):
     from . import records
     from .budget import CapReached
     from .providers import searxng
+    stats = {}
     try:
         firms = records.build(a.data_dir, _csv_list(a.states), _csv_list(a.naics), a.min_staff, _csv_list(a.years), a.osha_year,
-                              _csv_list(a.licences), a.classification, a.keep_unsized, a.require_licence)
+                              _csv_list(a.licences), a.classification, a.keep_unsized, a.require_licence, 0, a.licence_first,
+                              a.licence_dir, records.TRADE_CODES, a.entity_age, stats)
     except (OSError, ValueError) as e:
         sys.exit(str(e))
     found = 0
+    if a.licence_first:
+        print(json.dumps(stats, indent=1, sort_keys=True), file=sys.stderr)
     if a.websites:
         budget = Budget({"searxng": a.websites}, strict=True)
         for f in firms:
@@ -117,9 +136,11 @@ def main(argv=None):
     b.set_defaults(fn=cmd_bakeoff)
     d = sub.add_parser("demo"); d.add_argument("out"); d.set_defaults(fn=cmd_demo)
     rec = sub.add_parser("records").add_subparsers(dest="what", required=True)
-    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr"]); rd.add_argument("data_dir")
+    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr", "txentity"]); rd.add_argument("data_dir")
     rd.add_argument("--years", default="2024", help="form5500 form years, e.g. 2024,2025"); rd.add_argument("--url", help="osha300a file URL")
     rd.add_argument("--classification", default="C-20", help="cslb licence class"); rd.set_defaults(fn=cmd_records_download)
+    rr = rec.add_parser("refresh"); rr.add_argument("data_dir"); rr.add_argument("--sources", default="", help="default cslb,tdlr,txentity (also cslb-personnel)")
+    rr.add_argument("--max-age-days", type=float, default=7); rr.add_argument("--force", action="store_true"); rr.set_defaults(fn=cmd_records_refresh)
     rf = rec.add_parser("firms"); rf.add_argument("data_dir"); rf.add_argument("out")
     rf.add_argument("--states", default=""); rf.add_argument("--naics", default="", help="NAICS prefixes, e.g. 531,2361")
     rf.add_argument("--min-staff", type=int, default=0); rf.add_argument("--years", default="2024", help="form5500 years ('' to skip)")
@@ -127,6 +148,9 @@ def main(argv=None):
     rf.add_argument("--licences", default="", help="cslb,tdlr: add phone, address and licence holder")
     rf.add_argument("--classification", default="C-20"); rf.add_argument("--keep-unsized", action="store_true")
     rf.add_argument("--require-licence", action="store_true", help="keep only firms a licence list confirmed")
+    rf.add_argument("--licence-first", action="store_true", help="start from the licence lists; each needs a Form 5500 / OSHA size or is dropped")
+    rf.add_argument("--licence-dir", default=None, help="where cslb/, tdlr/, txentity/ are (default DATA_DIR)")
+    rf.add_argument("--entity-age", action="store_true", help="Texas firms with no licence date: use the entity charter date (txentity)")
     rf.add_argument("--websites", type=int, default=0, help="find up to N websites with searxng (one search each)")
     rf.set_defaults(fn=cmd_records_firms)
     a = ap.parse_args(argv)

@@ -85,14 +85,18 @@ def download(data_dir, classification="C-20"):
 
 
 def firms(csv_path, classification="C-20"):
-    """Licences in good standing ("CLEAR") as Firms in CA. No staff count: join with osha300a/form5500 for size."""
+    """Licences in good standing ("CLEAR") as Firms in CA, with the licence's issue date as `founded`. No staff count: join with
+    osha300a/form5500 for size."""
     out = []
     for r in _files.rows(csv_path, encoding="utf-8"):
         if "CLEAR" not in r.get("Status", "").upper():
             continue
+        issued = _files.iso_date(r.get("IssueDate", ""))
+        num = r.get("LicenseNumber", "")
         out.append(Firm(name=r.get("BusinessName", ""), domain="", state="CA", city=r.get("City", "").title(), source=NAME,
                         phone=r.get("PhoneNumber", ""), address=" ".join(x for x in (r.get("Address"), r.get("ZIP Code")) if x),
-                        code=classification, headcount="", licence=r.get("LicenseNumber", "")))
+                        code=classification, headcount="", licence=num, founded=issued,
+                        age_source=f"CSLB licence {num} issued {issued}" if issued else "", age_kind="licence" if issued else ""))
     return out
 
 
