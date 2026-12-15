@@ -120,6 +120,10 @@ SearXNG for a LinkedIn profile that names the person and whose own role (title m
 Company") is a top title at this firm; that role becomes the row's title. It needs caps for `teampage` (pages read) and `searxng` (lookups),
 and goes last in a people chain: `["searxng", "teampage"]`. Measured 12 Dec 2026 on 22 real-estate firms where the
 search found nobody: it found a confirmed top person (CEO, founder, managing partner) at 4, each one checked by hand as right. Pages drawn by JavaScript are not read.
+`patterns` is a free email finder: it tries the usual address shapes for a person (first.last, flast, first, firstlast; at most
+4 tries) through `smtpcheck` and returns one only when smtpcheck calls it deliverable. A catch-all, blocked or unreachable domain
+ends the tries at once, because nothing can be told apart there. Put it first, before a paid finder; it needs the `smtpcheck`
+cap and SMTPCHECK_SSH.
 `email_finder` and `email_verifier` may be lists: finders are tried in order until one finds an address; the first
 verifier decides unless it answers "unknown". Each row carries a `confidence` and `vet` reason from the engine, so a
 reviewer can read only the rows marked `check`.
@@ -156,6 +160,7 @@ ended in a usable result. Sample sizes are small; run your own bake-off before t
 | Skrapp | 12 / 12 | 6 | 2 | widest reach; flags its own invalid guesses | core, verify every result |
 | Icypeas | 5 / 12 | 3 | 0 | async, slow (~60 s) | fallback |
 | Tomba | 5 / 12 (free plan: 5 a day) | 1 | 2 | daily cap ended the test | not included |
+| patterns (own) | builds first.last, flast, first, firstlast and asks `smtpcheck` | accepted only when smtpcheck says deliverable | no credits, only the checker's own limits; stops at a catch-all or blocked domain | free first step: `["patterns", "hunter", ...]` |
 
 **Work email: verifiers** (18 real addresses + 2 made-up mailboxes as controls)
 
