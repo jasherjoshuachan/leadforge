@@ -37,9 +37,9 @@ def _title(t):
 
 
 def split_name(name):
-    """'Jane Doe, CPA' -> ('Jane', 'Doe'); 'John Smith Jr.' -> ('John', 'Smith'); blank or one word -> None."""
+    """'Jane Doe, CPA' -> ('Jane', 'Doe'); 'John Smith Jr.' -> ('John', 'Smith'); 'Hon. Jon C. Porter' -> ('Jon', 'Porter'); blank or one word -> None."""
     words = [w for w in re.split(r"\s+", (name or "").split(",")[0].strip()) if w]
-    while words and words[0].lower().strip(".") in ("dr", "mr", "mrs", "ms", "prof"):
+    while words and words[0].lower().strip(".") in ("dr", "mr", "mrs", "ms", "mx", "miss", "prof", "hon", "honorable", "rev", "sir"):
         words.pop(0)
     while len(words) > 2 and words[-1].lower().strip(".") in SUFFIX_WORDS:
         words.pop()

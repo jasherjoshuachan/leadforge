@@ -52,6 +52,8 @@ class Names(unittest.TestCase):
     def test_split_name(self):
         self.assertEqual(pipeline.split_name("Jane Doe, CPA"), ("Jane", "Doe"))
         self.assertEqual(pipeline.split_name("John Smith Jr."), ("John", "Smith"))
+        self.assertEqual(pipeline.split_name("Hon. Jon C. Porter"), ("Jon", "Porter"))
+        self.assertEqual(pipeline.split_name("Rev Mary Ann Lee"), ("Mary", "Lee"))
         self.assertIsNone(pipeline.split_name(""))
         self.assertIsNone(pipeline.split_name("#"))
 
