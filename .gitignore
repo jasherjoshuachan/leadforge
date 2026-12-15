@@ -7,3 +7,8 @@ runs/
 out/
 *.sqlite
 .DS_Store
+# downloaded public-record files (state licence lists, entity files): data, never code
+/cslb/
+/tdlr/
+/txentity/
+/records/
