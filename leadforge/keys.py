@@ -14,6 +14,8 @@
     KICKBOX_API_KEY                         Kickbox
     EMAILABLE_API_KEY                       Emailable
     QUICKEMAILVERIFICATION_API_KEY          QuickEmailVerification
+    PROSPEO_API_KEY                         Prospeo (Enrich Person)
+    GETPROSPECT_API_KEY                     GetProspect (Email Finder)
 
 `leadforge providers` lists which ones are set. Load a private file with `set -a; . ./my.env; set +a`.
 """
