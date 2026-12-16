@@ -190,6 +190,13 @@ ended in a usable result. Sample sizes are small; run your own bake-off before t
 | Icypeas | 5 / 12 | 3 | 0 | async, slow (~60 s) | fallback |
 | Tomba | 5 / 12 (free plan: 5 a day) | 1 | 2 | daily cap ended the test | not included |
 | patterns (own) | builds first.last, flast, first, firstlast and asks `smtpcheck` | accepted only when smtpcheck says deliverable | no credits, only the checker's own limits; stops at a catch-all or blocked domain | free first step: `["patterns", "hunter", ...]` |
+| Prospeo | 2 / 5 (second test) | 2 | 0 | free plan 100 credits a month, API 50 a day; a credit only when found (`NO_MATCH` is free) | free plan, after `patterns` |
+| GetProspect | 3 / 5 (second test) | 3 | 0 | free plan 50 a month; a credit only for a valid find; found one address on the firm's second mail domain; slow (up to ~100 s) | free plan, after Prospeo |
+
+Second test (17 Dec 2026): 5 people at 5 firms the first chain missed (two Mimecast or Proofpoint domains that refuse
+the checker, one firm that mails from a second domain). Prospeo and GetProspect together found 3 of 5; every find was
+confirmed by `smtpcheck`, by a public copy of the address, or by both finders giving the same address. Both send the key in a header (`PROSPEO_API_KEY`,
+`GETPROSPECT_API_KEY`).
 
 **Work email: verifiers** (18 real addresses + 2 made-up mailboxes as controls)
 
@@ -199,7 +206,7 @@ ended in a usable result. Sample sizes are small; run your own bake-off before t
 | QuickEmailVerification | 15 / 18 | 2 | risky (correct) | core (100 free a day) |
 | Kickbox | 14 / 18 | 0 | **deliverable** (wrong) | not included |
 
-Suggested chain: Hunter → Snov → Skrapp, then Emailable (QuickEmailVerification as tie-break). Treat "risky" (catch-all)
+Suggested chain: patterns → Prospeo → GetProspect (free plans) → Hunter → Snov → Skrapp, then Emailable (QuickEmailVerification as tie-break). Treat "risky" (catch-all)
 as unverified, not as good.
 
 ## Ethics and terms

@@ -7,10 +7,10 @@
     page         read a web page as text
 """
 from . import (hunter, serpapi, searxng, tavily, firecrawl, snov, skrapp, tomba, icypeas,
-               kickbox, emailable, quickemailverification, smtpcheck, teampage, patterns, licence_holder)
+               kickbox, emailable, quickemailverification, smtpcheck, teampage, patterns, licence_holder, prospeo, getprospect)
 
 ALL = {m.NAME: m for m in (hunter, serpapi, searxng, tavily, firecrawl, snov, skrapp, tomba, icypeas,
-                           kickbox, emailable, quickemailverification, smtpcheck, teampage, patterns, licence_holder)}
+                           kickbox, emailable, quickemailverification, smtpcheck, teampage, patterns, licence_holder, prospeo, getprospect)}
 
 
 def by_capability(cap):
