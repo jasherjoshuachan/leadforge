@@ -344,12 +344,16 @@ class TeamPage(unittest.TestCase):
                         "Location: Houston, Texas, working at OtherCo",
                         "Education: Rice University, works at OtherCo",
                         "Location: Houston OtherCo Inc",
+                        "Education: Rice University and runs OtherCo",
+                        "Education: Rice University and founded OtherCo",
+                        "View Alan Abel Acme Corp Inc's profile on LinkedIn",
                         "Location: Houston, Texas and also helping grow a family business today"):
             self.assertFalse(teampage._shows_no_role(title, snippet, firms), snippet)
         for snippet in ("Experience: Acme Builders · Education: University of Texas at Austin · Location: St. Louis, Missouri",
                         "Experience: Acme Builders · Location: Houston, Texas, United States · 1.2K followers",
                         "View Jane Doe, MBA\u2019s profile on LinkedIn, the world\u2019s largest professional community.",
-                        "Nov 17, 2022 \u00b7 Experience: Acme Builders"):
+                        "Nov 17, 2022 \u00b7 Experience: Acme Builders",
+                        "Experience: Acme Builders \u00b7 Location: Washington, District of Columbia"):
             self.assertTrue(teampage._shows_no_role(title, snippet, firms), snippet)
 
     def test_a_failed_search_checks_nothing_so_ships_nobody(self):
