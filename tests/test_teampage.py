@@ -284,7 +284,22 @@ class TeamPage(unittest.TestCase):
                 ("Alan Abel - Example Builders Accounting | LinkedIn", "", "contradicted"),
                 ("Alan Abel - Example Realty | LinkedIn", "", "contradicted"),
                 ("Alan Abel - Example Builders | LinkedIn", "Experience: Other Co\nLocation: Austin", "contradicted"),
-                ("Alan Abel - The Example Builders Company | LinkedIn", "Experience: Example Builders\nLocation: Austin", "silent")):
+                ("Alan Abel - The Example Builders Company | LinkedIn", "Experience: Example Builders\nLocation: Austin", "silent"),
+                # the full snippet LinkedIn search results carry, with nothing about a role: silent
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Education: University of Texas at Austin · "
+                 "Location: Greater Minneapolis-St. Paul Area · 500+ connections on LinkedIn. View Alan Abel\u2019s profile on "
+                 "LinkedIn, a professional community of 1 billion members.", "silent"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Example Builders · Location: Austin · 11 connections on LinkedIn.", "silent"),
+                # fourth review round: text after the first field marker is read too
+                ("Alan Abel - Example Builders | LinkedIn", "Current role: Leasing Manager at Other Co · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Seniority: Manager · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Dallas · 500+ connections on "
+                 "LinkedIn. Alan is Director of Sales at Other Co.", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "View Alan Abel's profile on LinkedIn. Alan works at Other Co as VP. "
+                 "Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Dallas. Previously VP at Other Co",
+                 "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Dallas · Other Co", "contradicted")):
             class One(Fake):
                 def request(self, method, url, **kw):
                     if "/search?" in url:
