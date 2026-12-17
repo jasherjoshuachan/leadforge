@@ -27,14 +27,14 @@ The same firms, the same day, 0 paid credits for every row.
 |---|---|---|---|---|
 | leadforge `teampage` site reader | **75** (38%) | 26 | **5** | **94%** |
 | another open-source lead crawler | 67 (34%) | 25 | 23 | 74% |
-| leadforge `teampage` as shipped (LinkedIn-confirmed + site tier) | 40 (20%) | 22 | 2 | 95% |
+| leadforge `teampage` as shipped (LinkedIn-confirmed + site tier) | 38 (19%) | 22 | 2 | 95% |
 | that crawler + leadforge's LinkedIn check | 32 (16%) | 19 | 4 | 89% |
 | leadforge `teampage` before the site tier (LinkedIn-confirmed only) | 31 (16%) | 20 | 2 | 94% |
 | leadforge `searxng` people search + engine vetting | 18 (9%) | 16 | 33 | 35% |
 
 By segment (site reader vs the other crawler): developers 40 vs 28 of 75, HVAC 4 vs 3 of 24, real estate 31 vs 36 of
 97, the one segment where the other crawler still finds more and the next gap to close. teampage as shipped: developers
-17 (0 wrong), HVAC 3 (0 wrong), real estate 20 (2 wrong).
+17 (0 wrong), HVAC 3 (0 wrong), real estate 18 (2 wrong).
 
 What it says: the site reader finds the most leaders with the fewest wrong people. `teampage` ships each of them with a
 LinkedIn profile when one confirms the top title, and otherwise, when no result contradicts the page, as the **site
