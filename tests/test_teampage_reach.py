@@ -76,7 +76,61 @@ class Reach(unittest.TestCase):
         self.assertEqual(teampage.read_people(["— Vice President, Sales"]), [])
 
     def test_reads_up_to_six_pages(self):
-        self.assertEqual(teampage.MAX_PAGES, 6)
+        home = "".join(f'<a href="/team-{i}">Team {i}</a>' for i in range(9))
+        pages = {"https://x.test/": home, **{f"https://x.test/team-{i}": "<p>x</p>" for i in range(9)}}
+        s = Site(pages, moved={"https://x.test": "https://x.test/"})
+        teampage.site_people(s, None, "x.test")
+        self.assertEqual(sum(1 for u in s.urls if "/team-" in u), 6)
+
+    def test_skipped_page_words_are_whole_path_parts(self):
+        home = '<a href="/research-team">Team</a><a href="/prevention-leadership">Leaders</a><a href="/events">Events</a><a href="/join-our-team">Join</a>'
+        self.assertEqual(teampage._links(home, "https://x.test"), ["https://x.test/research-team", "https://x.test/prevention-leadership"])
+
+    def test_robots_is_read_again_when_only_www_differs(self):
+        class WwwDisallows(Site):
+            def request(self, method, url, **kw):
+                if url == "https://www.x.test/robots.txt":
+                    self.urls.append(url)
+                    return {"_text": "User-agent: *\nDisallow: /\n"}
+                if url == "https://x.test/robots.txt":
+                    self.urls.append(url)
+                    raise HTTPError(404, "", url)
+                return super().request(method, url, **kw)
+        for moved in ({"https://x.test": "https://www.x.test/"}, {"https://www.x.test": "https://www.x.test/"}):  # redirect; fallback
+            s = WwwDisallows({"https://www.x.test/": '<a href="/leadership">L</a>', "https://www.x.test/leadership": TEAM}, moved=moved)
+            self.assertEqual(teampage.site_people(s, None, "x.test"), [])
+            self.assertIn("https://www.x.test/robots.txt", s.urls)
+            self.assertNotIn("https://www.x.test/leadership", s.urls)
+            if not moved.get("https://x.test"):                      # the fallback never fetches www before its robots
+                self.assertNotIn("https://www.x.test", s.urls)
+
+    def test_site_name_is_specific_or_nothing(self):
+        self.assertEqual(teampage.site_name("<title>Home | The Founders Group</title>"), "The Founders Group")
+        self.assertEqual(teampage.site_name("<title>Home</title>"), "")
+        self.assertEqual(teampage.site_name("<title>Welcome - Real Estate Services</title>"), "")
+        self.assertEqual(teampage.site_name('<meta property="og:site_name" content="RangeWater Residential">'), "RangeWater Residential")
+
+    def test_a_generic_landed_name_never_widens_the_profile_check(self):
+        home = '<title>Home</title><a href="/our-team">Team</a>'
+        s = Site({"https://other.test/": home, "https://other.test/our-team": TEAM},
+                 moved={"https://oldname.test": "https://other.test/"},
+                 profiles={"Ross Mac": ("https://www.linkedin.com/in/rossmac", "Ross Mac - President at Home Builders Association | LinkedIn")})
+        self.assertEqual(teampage.people("Old Name Companies", http=s, domain="oldname.test"), [])
+
+    def test_a_parked_or_for_sale_domain_is_no_site(self):
+        for final, page in (("https://www.hugedomains.com/domain_profile.cfm?d=oldname.test", TEAM),
+                            ("https://landing.test/", "<h1>This domain is for sale</h1>" + TEAM)):
+            s = Site({final: page}, moved={"https://oldname.test": final})
+            self.assertEqual(teampage.site_people(s, None, "oldname.test"), [], final)
+
+    def test_people_from_a_moved_site_go_out_under_the_landed_name_with_the_move(self):
+        home = '<meta property="og:site_name" content="The Founders Group"><a href="/our-team">Team</a>'
+        s = Site({"https://founders.test/": home, "https://founders.test/our-team": TEAM},
+                 moved={"https://oldname.test": "https://founders.test/"},
+                 profiles={"Ross Mac": ("https://www.linkedin.com/in/rossmac", "Ross Mac - Principal - The Founders Group | LinkedIn")})
+        p = teampage.people("Old Name Companies", http=s, domain="oldname.test")[0]
+        self.assertEqual(p.firm, "The Founders Group")
+        self.assertIn("site moved from oldname.test to founders.test", p.evidence)
 
 
 if __name__ == "__main__":

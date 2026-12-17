@@ -21,7 +21,7 @@ NEEDS_DOMAIN = True                  # the pipeline passes domain= to people()
 ALSO_SPENDS = ("searxng",)           # the profile lookups; check_profile asks for this cap too
 MAX_PAGES = 6
 MAX_PEOPLE = 3
-SKIP_PAGES = re.compile(r"(career|jobs?\b|join|hiring|faq|blog|news|press|event|contact|privacy|terms|login|portal|resident|apply|pay|search|listing|floor[-_ ]?plan|amenit|gallery|energy|warranty)", re.I)   # not where leaders are listed
+SKIP_PAGES = re.compile(r"(?:^|[/\-_.])(careers?|jobs?|join|hiring|faqs?|blog|news|press|events?|contact|privacy|terms|login|portal|residents?|apply|pay|search|listings?|floor[-_]?plans?|amenities|gallery|energy|warranty)(?=$|[/\-_.])", re.I)   # not where leaders are listed
 PAGE_WORDS = re.compile(r"(leadership|our[-_ ]?team|the[-_ ]?team|team|executive|management|principals|our[-_ ]?people|"
                         r"people|who[-_ ]?we[-_ ]?are|about[-_ ]?us|about|our[-_ ]?story|company)", re.I)
 TITLE = re.compile(r"\b(chief executive officer|ceo|president|founder|co-?founder|owner|principal|managing partner|"
@@ -143,14 +143,32 @@ def _origin(url):
     return f"{u.scheme or 'https'}://{u.netloc}"
 
 
+GENERIC_TITLE = re.compile(r"^(home(\s*page)?|welcome|index|official (web)?site|about( us)?|our (team|company)|untitled|default)$", re.I)
+PARKED_HOSTS = ("sedo.com", "afternic.com", "dan.com", "hugedomains.com", "godaddy.com", "parkingcrew.net", "bodis.com",
+                "undeveloped.com", "squadhelp.com", "atom.com", "namecheap.com", "domainmarket.com", "brandbucket.com")
+PARKED_PAGE = re.compile(r"(this domain (name )?(is|may be) for sale|buy this domain|domain (is )?for sale|"
+                         r"parked (free|domain)|this domain has been registered|make an offer on this domain)", re.I)
+
+
 def site_name(page):
-    """The site's own name: og:site_name, else the <title> up to its first separator ("" when neither)."""
+    """The site's own specific name: og:site_name, else the first part of the <title> that is not a generic word ("Home |
+    The Founders Group" -> "The Founders Group"). "" when there is none or it is only generic words (never "Home")."""
     m = (re.search(r'(?is)<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']{2,80})', page)
          or re.search(r'(?is)<meta[^>]+content=["\']([^"\']{2,80})["\'][^>]+property=["\']og:site_name', page))
-    if m:
-        return html.unescape(m.group(1)).strip()
-    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
-    return re.split(r"\s+[|\-–—:]\s+", html.unescape(m.group(1)).strip())[0].strip()[:80] if m else ""
+    parts = [html.unescape(m.group(1)).strip()] if m else []
+    if not parts:
+        t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
+        parts = [p.strip() for p in re.split(r"\s+[|\-–—:]\s+", html.unescape(t.group(1)).strip())] if t else []
+    for p in parts:
+        distinctive = [w for w in re.findall(r"[a-z0-9]+", p.lower()) if w not in GENERIC_FIRM_WORDS and len(w) > 1]
+        if p and not GENERIC_TITLE.match(p) and distinctive and len(p) <= 80:
+            return p
+    return ""
+
+
+def _parked(final, page):
+    host = _host(final)
+    return any(host == h or host.endswith("." + h) for h in PARKED_HOSTS) or bool(PARKED_PAGE.search(page[:20000]))
 
 
 def _host(url):
@@ -246,17 +264,27 @@ def site_people(http, budget, domain, info=None):
     if not rp.can_fetch("leadforge", base + "/"):
         return []
     home, final = _fetch(http, base)
-    if not home and not domain.startswith("www."):       # some sites answer only on www
+    if not home and not domain.startswith("www."):       # some sites answer only on www: read that host's robots first
+        www = "https://www." + domain
+        if budget:
+            budget.spend(NAME, 1, "robots.txt www." + domain)
+        rp = _robots(http, www)
+        if not rp.can_fetch("leadforge", www + "/"):
+            return []
         if budget:
             budget.spend(NAME, 1, "home www." + domain)
-        home, final = _fetch(http, "https://www." + domain)
+        home, final = _fetch(http, www)
+        base = www                                       # robots already read for this host
     if not home:
         return []
-    if _host(final) != _host(base):                      # moved to another site (a parent company): obey that site's robots
+    if _origin(final).lower() != base.lower():         # another host, www. included: obey that host's own robots.txt
         if budget:
-            budget.spend(NAME, 1, "robots.txt " + _host(final))
+            budget.spend(NAME, 1, "robots.txt " + urllib.parse.urlsplit(final).netloc)
         rp = _robots(http, _origin(final))
         if not rp.can_fetch("leadforge", _origin(final) + "/"):
+            return []
+    if _host(final) != _host(base):                      # moved to another site (a parent company)
+        if _parked(final, home):                         # a parked or for-sale domain is no site at all
             return []
         if info is not None:
             info.update(moved_to=_host(final), site_name=site_name(home))
@@ -284,14 +312,19 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     http = http or Transport()
     info = {}
     found = site_people(http, budget, domain, info)
-    also = (info["site_name"],) if info.get("site_name") else ()
+    # A site that moved to a parent company: its people are checked against the landed site's own specific name (and the
+    # name we searched for), and go out under the landed name with the move in their evidence, so a hand check sees it.
+    # No specific landed name: only the name we searched for counts, as for any site.
+    landed = info.get("site_name") or ""
+    firm_out = landed or firm_name
+    moved = f"; site moved from {domain} to {info['moved_to']}" if info.get("moved_to") else ""
     where = {n: u for n, _, u in found}
     out = []
     for n, t, _ in found[:MAX_PEOPLE]:
-        link, role, snippet = linkedin_for(n, info.get("site_name") or firm_name, http, budget, also=(firm_name,) + also)
+        link, role, snippet = linkedin_for(n, firm_out, http, budget, also=(firm_name,) if landed else ())
         if not link:
             continue
         # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
-        out.append(Person(name=n, firm=firm_name, title=role, linkedin=link, source=NAME,
-                          evidence=f"{n} - {role} - {firm_name} (profile; team page {where[n]} reads: {t}) | {snippet}"[:500]))
+        out.append(Person(name=n, firm=firm_out, title=role, linkedin=link, source=NAME,
+                          evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
     return out
