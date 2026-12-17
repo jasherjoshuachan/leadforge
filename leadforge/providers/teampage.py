@@ -558,14 +558,16 @@ PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|o
 # Realty", "Acme Texas" or "Acme's Texas division" never confirm Acme Property Management. A legal ending ("Inc.") may follow
 # the full name only. Before "<firm> CEO <name>" only a break or one of PRESS_LEFT may stand ("Pacific Acme CEO" is not Acme).
 PRESS_RIGHT = ("and", "said", "says", "who", "which", "where", "since", "in", "based", "headquartered", "has", "had", "is",
-               "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today")
-PRESS_LEGAL = ("inc", "incorporated", "llc", "l l c", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc")
+               "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today", "from")
+PRESS_PRONOUNS = ("she", "he", "they", "we", "it", "her", "his", "mr", "ms", "mrs", "dr")
+PRESS_LEGAL = ("inc", "incorporated", "llc", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc")
 PRESS_LEFT = ("the", "says", "said", "by", "with", "at", "from", "as", "for", "to", "of")
 # a role with an end ("CEO of Acme until 2019", "Acme (2010-19)", "at the time", "stepped down in 2019") is a past role
 PRESS_ENDED = re.compile(r"^ and (?:sons|daughters|brothers|co|company|associates|partners)\b"   # "Acme and Sons": another firm
                          r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |~ )?(?:(?:19|20)\d\d|\d\d)\b"
-                         r"|^(?: ~)? at the time\b|\b(?:stepped down|step down|retired|retiring|resigned|departed|left the "
-                         r"(?:company|firm)|was succeeded|succeeded by)\b")
+                         r"|^(?: ~)? at the time\b|\b(?:stepped down|step down|retired|retiring|ret|resigned|departed|left the "
+                         r"(?:company|firm)|left in|which (?:she|he|they) left|was succeeded|succeeded by|deceased|died|passed "
+                         r"away|acquired by|(?:was|were) sold|sold to|in the (?:19|20)\d0s)\b")
 
 
 def _press_norm(text):
@@ -576,6 +578,7 @@ def _press_norm(text):
     # "co-founder", "Mary-Jane", "Acme–Realty", "Acme/Beta" stay one word ("_"), so no part of one reads as a name or a firm
     t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[a-z])|(?<=[a-z])[-–—/](?=[0-9])", "_", t)
     t = re.sub(r"(?<=[0-9])[-–—/](?=[0-9])", " ", t)            # "2010-19" is a range of years, two words
+    t = re.sub(r"\b((?:[a-z]\.){2,})", lambda m: m.group(1).replace(".", ""), t)   # "L.L.C.", "P.C." -> "llc", "pc"
     t = re.sub(r"\b([a-z])\.(?=\s)", r"\1", t)                  # a middle initial ("Jane Q. Roe") is no break
     t = re.sub(r"[.,;:|!?()\[\]{}/·•–—\-\"“”]+", " ~ ", t)
     t = re.sub(r"[^a-z0-9_&~ ]+", " ", t)
@@ -608,11 +611,14 @@ def _press_patterns(nm, firm_name):
             continue
         fr = re.escape(f)
         words = PRESS_RIGHT + (PRESS_LEGAL if legal else ())
-        # a break may close the firm, but after the short name a legal ending past it ("Acme, Inc.") is another entity
-        brk = " ~" if legal else rf" ~(?! (?:{'|'.join(map(re.escape, PRESS_LEGAL))})\b)"
+        # a break may close the full name; after the short name only when the text ends there or a plain word follows
+        # ("Acme. She joined"), never "Acme, Inc.", "Acme - Texas" or "Acme (Texas)": those may be another entity
+        brk = " ~" if legal else rf" ~(?=$| ~| (?:{'|'.join(map(re.escape, PRESS_RIGHT + PRESS_PRONOUNS))})\b)"
         right = rf"(?=$|{brk}| (?:{'|'.join(map(re.escape, words))})\b)"
-        out += [re.compile(rf"\b{nm}(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?(?:the )?{fr}{right}"),
-                re.compile(rf"{left}(?:the )?{fr}(?: s)? {PRESS_TITLE} {nm}\b")]
+        tail = rf"(?: (?:~ )?(?:{'|'.join(PRESS_LEGAL)}))?(?: ~)?" if legal else ""   # "Acme Inc., CEO Jane Roe"
+        out += [re.compile(rf"\b{nm}(?: (?:jr|sr|ii|iii|iv))?(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?"
+                           rf"(?:the )?{fr}{right}"),
+                re.compile(rf"{left}(?:the )?{fr}{tail}(?: s)? {PRESS_TITLE} {nm}\b")]
     return out
 
 
