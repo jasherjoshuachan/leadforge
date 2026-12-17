@@ -234,7 +234,14 @@ class TeamPage(unittest.TestCase):
                  ("President & CEO", "Example Builders", ("President & CEO", True)),
                  ("Executive Chairman, Shareholder", "Example Builders", ("Executive Chairman, Shareholder", True)),   # two roles
                  ("Owner, PSI Inc.", "Plumbing Services", ("Owner", True)),            # the firm's own initials
-                 ("Owner, PSI Inc.", "Blue Ridge Mechanical", ("Owner", False))]
+                 ("Owner, PSI Inc.", "Blue Ridge Mechanical", ("Owner", False)),
+                 # #18 review round 2: two initials alone, or a company whose name starts with a role word, is another firm
+                 ("CEO at AB InBev", "Acme Builders", ("CEO", False)),
+                 ("Owner at ABC Supply", "Acme Builders", ("Owner", False)),
+                 ("Owner, BAC", "Bay Area", ("Owner", False)),
+                 ("Owner, ABM Inc.", "Acme Builders Mechanical", ("Owner", True)),
+                 ("CEO, Investors Title Company", "Example Builders", ("CEO", False)),
+                 ("President, Members Credit Union", "Example Builders", ("President", False))]
         for role, firm, want in cases:
             self.assertEqual(teampage.role_at_firm(role, firm), want, role)
 

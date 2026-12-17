@@ -347,13 +347,23 @@ def _compact_name(x):
     return "".join(w for w in re.findall(r"[a-z0-9]+", (x or "").lower()) if w not in FIRM_SUFFIXES)
 
 
+LEGAL_LETTER = {"inc": "I", "co": "C", "corp": "C", "company": "C", "corporation": "C", "llc": "LLC"}
+
+
 def _acronym_of(org, firm_name):
-    """"PSI Inc." for Plumbing Services (Inc.): an all-capitals word made of the firm's initials, a legal ending's letter allowed."""
+    """"PSI Inc." for Plumbing Services (Inc.): the organisation is only an all-capitals word made of the firm's initials,
+    plus legal endings. Three initials or more match as they are; two need the letter of a legal ending that is written
+    out ("PSI Inc.": P, S + the I of Inc.), since two letters alone match unrelated firms ("AB InBev" is not Acme Builders)."""
     initials = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", firm_name or "") if w.lower() not in FIRM_SUFFIXES).upper()
-    if len(initials) < 2:
+    words = re.findall(r"[A-Za-z]+", org or "")
+    caps = [w for w in words if w.lower() not in LEGAL_LETTER]
+    legal = {LEGAL_LETTER[w.lower()] for w in words if w.lower() in LEGAL_LETTER}
+    if len(caps) != 1 or not re.fullmatch(r"[A-Z]{2,6}", caps[0]) or len(initials) < 2:
         return False
-    return any(re.fullmatch(r"[A-Z]{2,6}", w) and w in (initials, initials + "I", initials + "C", initials + "LLC", initials + "CO")
-               for w in re.findall(r"[A-Za-z]+", org or ""))
+    w = caps[0]
+    if len(initials) >= 3 and w in {initials} | {initials + x for x in legal}:
+        return True
+    return any(w == initials + x for x in legal)
 
 
 def same_firm_name(org, firm_name):
@@ -368,7 +378,7 @@ def same_firm_name(org, firm_name):
     return bool(whole) and _compact_name(org) == whole
 
 
-SECOND_ROLE = re.compile(r"(shareholder|stockholder|board member|member|co-?owner|investor|trustee|director)s?\b", re.I)
+SECOND_ROLE = re.compile(r"(?:shareholder|stockholder|board member|member|co-?owner|investor|trustee|director)s?\.?", re.I)   # the whole rest
 
 
 def role_at_firm(role, firm_name):
@@ -376,7 +386,7 @@ def role_at_firm(role, firm_name):
     X shares a distinctive word with the firm: a team page also lists people whose own role is at another company."""
     m = (re.match(r"^(.*?)(?:\s+(?:at|@)\s+|,\s+(?=[A-Z0-9]))(.+)$", role)
          or re.match(r"^(.*?\b(?:ceo|president|founder|owner|principal|chairman|chair|partner|coo|cfo))\s+of\s+(.+)$", role, re.I))
-    if not m or not TITLE.search(m.group(1)) or (TITLE.search(m.group(2)) or SECOND_ROLE.match(m.group(2))) and not re.search(r"\s(?:at|@)\s", role):
+    if not m or not TITLE.search(m.group(1)) or (TITLE.search(m.group(2)) or SECOND_ROLE.fullmatch(m.group(2).strip())) and not re.search(r"\s(?:at|@)\s", role):
         return role, True                    # no organisation in it ("CEO, President" is two titles, not a company)
     return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
