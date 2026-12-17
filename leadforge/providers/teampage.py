@@ -394,12 +394,31 @@ def role_at_firm(role, firm_name):
 RETIRED = re.compile(r"\b(retired|former|formerly|emeritus)\b", re.I)
 
 
+def _shows_no_role(title, content, firms):
+    """True only when a LinkedIn result says nothing about the person's role: every headline part after the name is empty,
+    "--" or this firm's name; the snippet's opening part (before the first "·"), when short, is too; any "Experience:" it
+    names is this firm; and nothing says retired or former. Anything else (a role of any kind, another firm) is a reading
+    that does not support the page, never silence."""
+    def blank_or_firm(x):
+        x = x.replace("...", "").replace("…", "").strip(" -–—,")
+        return not x or any(f and same_firm_name(x, f) for f in firms)
+    if RETIRED.search((title or "") + " " + (content or "")):
+        return False
+    t = re.sub(r"\s*[|\-–—]\s*LinkedIn.*$", "", title or "", flags=re.I)
+    if not all(blank_or_firm(x) for x in re.split(r"\s+[-–—|]\s+", t)[1:]):
+        return False
+    head = re.split(r"\s+·\s+|·", content or "")[0].strip()
+    if head and not head.lower().startswith(("experience:", "view ")) and len(head) <= 60 and not blank_or_firm(head):
+        return False
+    return all(blank_or_firm(x) for x in re.findall(r"Experience:\s*([^·|\n]+?)\s*(?:·|\||$)", content or ""))
+
+
 def profile_check(name, firm_name, http=None, budget=None, also=()):
     """One SearXNG search for this person's public LinkedIn profile -> (status, link, role, text). status is "confirmed" (the
     result names the person AND the person's own role there, profile_role, is a top title at this firm with no lower word in
     it), "contradicted" (their profile shows another role, a role at another firm, or says retired or former), "silent"
-    (the result names the person but shows no role at all: a "Name - Company" headline or a namesake), "none" (the search
-    answered and no result is this person's profile) or "failed" (every search engine behind SearXNG failed). The page's
+    (the result names the person but shows no role and no other firm: _shows_no_role), "none" (the search answered and no
+    result is this person's profile) or "failed" (no results at all while engines failed). The page's
     name-title pairing is a layout guess; this is the independent check that drops a mispaired vice president or manager."""
     if budget:
         budget.spend(searxng.NAME, 1, "profile " + name)
@@ -417,11 +436,13 @@ def profile_check(name, firm_name, http=None, budget=None, also=()):
         text = (it.get("title") or "") + " | " + (it.get("content") or "")
         if top_role(role) and same_firm:
             return "confirmed", link, role, text
-        if not TITLE.search(found_role) and not ROLE_NOT_TOP.search(found_role) and not RETIRED.search(text):
-            # the result shows no role at all ("Name - Acme Homes", a namesake, "Experience: Acme Homes"): it neither
-            # confirms nor contradicts the page (M-PR95 benchmark: 30 of 34 such leaders were right)
+        if _shows_no_role(it.get("title"), it.get("content"), (firm_name,) + tuple(also)):
+            # the result shows no role at all ("Name - Acme Homes", "Name - --", "Experience: Acme Homes"): it neither
+            # confirms nor contradicts the page (M-PR95 benchmark: most such leaders were right)
             return "silent", link, "", text
         return "contradicted", "", "", ""        # this person's profile shows another role, another firm, or retired
+    # nothing came back and engines failed: nothing was checked. Some engines failing alongside an answer is "none": on
+    # our SearXNG brave, google and qwant are listed unresponsive on every query (18 Dec 2026), so that is the normal case
     if not r.get("results") and r.get("unresponsive_engines"):
         return "failed", "", "", ""
     return "none", "", "", ""

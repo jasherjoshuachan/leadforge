@@ -239,10 +239,22 @@ class TeamPage(unittest.TestCase):
         # link stays out of the linkedin column; a real other role or "Retired" still drops the person
         for title, content, status in (
                 ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Austin", "silent"),
-                ("Alan Abel - -- | LinkedIn", "-- · Experience: Other Construction Group", "silent"),
+                ("Alan Abel - Example Builders Inc. | LinkedIn", "", "silent"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Example Builders · Location: Austin", "silent"),
+                ("Alan Abel | LinkedIn", "Experienced leader with a demonstrated history of working in the construction industry for "
+                                         "thirty years · Experience: Example Builders", "silent"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Other Construction Group", "contradicted"),   # another firm
+                ("Alan Abel - Other Residential | LinkedIn", "Experience: Other Residential", "contradicted"),
                 ("Alan Abel - Retired | LinkedIn", "Retired · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Real Estate Developer · Experience: Example Builders", "contradicted"),
                 ("Alan Abel - Leasing Manager - Example Builders | LinkedIn", "", "contradicted"),
-                ("Alan Abel - Owner, Other Investment Group | LinkedIn", "", "contradicted")):
+                ("Alan Abel - Owner, Other Investment Group | LinkedIn", "", "contradicted"),
+                # code review on leadforge #20: a role with no top title in it is a role, never silence
+                ("Alan Abel - Leasing Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Project Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Superintendent - Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Estimator - Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Software Engineer - Google | LinkedIn", "", "contradicted")):
             class One(Fake):
                 def request(self, method, url, **kw):
                     if "/search?" in url:
@@ -269,6 +281,16 @@ class TeamPage(unittest.TestCase):
                     return {"results": [], "unresponsive_engines": [["bing", "timeout"]]}
                 return super().request(method, url, **kw)
         self.assertEqual(teampage.people("Example Builders", http=EnginesDown(pages=SITE), domain="example-builders.test"), [])
+
+        class SomeEnginesDown(Fake):
+            # engines answered, nothing about the person; others listed unresponsive, as brave, google and qwant are on
+            # every query on our SearXNG: that is "none", or no site-tier person could ever ship
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    return {"results": [{"url": "https://example.test/x", "title": "Unrelated"}],
+                            "unresponsive_engines": [["google", "timeout"]]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.profile_check("Jane Q. Roe", "Example Builders", http=SomeEnginesDown())[0], "none")
 
     def test_the_basic_vet_keeps_two_site_tier_people_at_one_firm(self):
         from leadforge.models import Firm, Person
