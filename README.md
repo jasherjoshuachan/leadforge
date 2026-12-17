@@ -16,6 +16,37 @@ Every run has hard per-service caps (`caps` in the profile), and a service witho
 and every spend is logged to `spend.jsonl` so a run can report credits used
 against leads kept.
 
+## Scoreboard
+
+Measured 17 Dec 2026 on 100 US firms (50 real estate operators, 25 HVAC contractors, 25 developers), against an answer
+key of **196 leaders** checked by hand from the firms' own sites and public pages, with a source link for every verdict.
+Every name any source gave was judged; a name nobody could prove either way is "unproven", never counted as right.
+The same firms, the same day, 0 paid credits for every row.
+
+| Source | Leaders found | Firms with a leader | Wrong people | Precision |
+|---|---|---|---|---|
+| leadforge `teampage` site reader | **75** (38%) | 26 | **5** | **94%** |
+| another open-source lead crawler | 67 (34%) | 25 | 23 | 74% |
+| that crawler + leadforge's LinkedIn check | 32 (16%) | 19 | 4 | 89% |
+| leadforge `teampage` (site reader + LinkedIn profile check) | 31 (16%) | 20 | 2 | 94% |
+| leadforge `searxng` people search + engine vetting | 18 (9%) | 16 | 33 | 35% |
+
+By segment (site reader vs the other crawler): developers 40 vs 28 of 75, HVAC 4 vs 3 of 24, real estate 31 vs 36 of
+97, the one segment where the other crawler still finds more and the next gap to close.
+
+What it says: the site reader finds the most leaders with the fewest wrong people; the LinkedIn profile check keeps
+precision but drops more than half of the leaders a site names (no public profile found, or the profile names the firm
+differently); search engines alone mostly return people at other firms with similar names. Paid search services
+(Tavily, SerpApi, Firecrawl) are not on the board yet. How to score a source yourself:
+
+```bash
+python3 -m leadforge bench truth.json arm-a.json arm-b.json [--segment hvac]   # the table above
+python3 -m leadforge bench truth.json arm-new.json --pool                       # names a person still has to judge
+```
+
+The answer key holds people's names, so it is kept private; the scorer (`leadforge/bench.py`) and its rules are here. Rule
+(M-PR95): every gap another source shows becomes a fix with a test, and the board is re-run after each change and monthly.
+
 ## Quick start
 
 ```bash
