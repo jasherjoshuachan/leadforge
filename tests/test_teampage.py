@@ -242,7 +242,10 @@ class TeamPage(unittest.TestCase):
                 ("Alan Abel - Example Builders Inc. | LinkedIn", "", "silent"),
                 ("Alan Abel - -- | LinkedIn", "-- · Experience: Example Builders · Location: Austin", "silent"),
                 ("Alan Abel | LinkedIn", "Passionate about building homes families love across central Texas for thirty "
-                                         "years · Experience: Example Builders", "silent"),
+                                         "years · Experience: Example Builders", "contradicted"),   # a bio line is not silence
+                ("Alan Abel | LinkedIn", "Alan has spent twelve years growing Other Residential Group across Dallas and Fort Worth",
+                 "contradicted"),
+                ("Alan Abel - Example | LinkedIn", "", "silent"),
                 ("Alan Abel, MBA, PMP - Example Builders | LinkedIn", "", "silent"),
                 ("Alan Abel - Example Builders, Inc. | LinkedIn", "", "silent"),
                 ("Alan Abel | LinkedIn", "Experienced leader with a demonstrated history of working in the construction industry for "
@@ -268,7 +271,20 @@ class TeamPage(unittest.TestCase):
                 ("Alan Abel - Example Builders | LinkedIn", "Alan has spent twelve years in our Austin office as the leasing manager "
                                                             "for our communities · Experience: Example Builders", "contradicted"),
                 ("Alan Abel - Example Builders | LinkedIn", "Alan works at Other Residential Group in Dallas as a leasing manager now", "contradicted"),
-                ("Alan Abel - Ex-Example Builders | LinkedIn", "", "contradicted")):
+                ("Alan Abel - Ex-Example Builders | LinkedIn", "", "contradicted"),
+                # third review round: this firm's name plus another firm or a department word, an Experience line ending at \n
+                ("Alan Abel - Example Builders · Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders / Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders & Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders and Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Other Co (Example Builders) | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders (Acquired by Other Co) | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders; Other Co · Location: Austin", "contradicted"),
+                ("Alan Abel - Example Builders HR | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders Accounting | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Realty | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Other Co\nLocation: Austin", "contradicted"),
+                ("Alan Abel - The Example Builders Company | LinkedIn", "Experience: Example Builders\nLocation: Austin", "silent")):
             class One(Fake):
                 def request(self, method, url, **kw):
                     if "/search?" in url:
@@ -287,6 +303,12 @@ class TeamPage(unittest.TestCase):
         self.assertEqual([(p.name, p.title, p.linkedin) for p in out],
                          [("Jane Q. Roe", "President & CEO", ""), ("John Doe", "Founder", ""), ("Sam Poe", "Chief Financial Officer", "")])
         self.assertIn("LinkedIn result https://www.linkedin.com/in/p shows no role", out[0].evidence)
+
+    def test_silence_needs_this_firms_own_name_not_a_generic_word_of_it(self):
+        self.assertFalse(teampage._shows_no_role("Alan Abel - Holdings | LinkedIn", "", ("Example Holdings",)))
+        self.assertTrue(teampage._shows_no_role("Alan Abel - Example Holdings, LLC | LinkedIn", "", ("Example Holdings",)))
+        self.assertTrue(teampage._shows_no_role("Alan Abel - Living Homes LLC | LinkedIn", "", ("Living Homes",)))   # filler-only name
+        self.assertFalse(teampage._shows_no_role("Alan Abel - Living | LinkedIn", "", ("Living Homes",)))
 
     def test_a_failed_search_checks_nothing_so_ships_nobody(self):
         class EnginesDown(Fake):

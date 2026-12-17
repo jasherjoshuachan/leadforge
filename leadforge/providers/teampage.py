@@ -401,14 +401,15 @@ ROLE_WORD = re.compile(r"\b(manager|engineer|broker|agent|estimator|superintende
                        r"self-employed|freelance|entrepreneur|builder|contractor|electrician|plumber|installer|teacher)\b",
                        re.I)
 CREDENTIAL = re.compile(r"^(?:mba|pmp|cpa|ccim|sior|cpm|phd|ph\.d\.|jd|pe|esq\.?|jr\.?|sr\.?|ii|iii|iv|leed ap|cfa|cfp)$", re.I)
-LEGAL = re.compile(r"^(?:inc\.?|llc|l\.l\.c\.|ltd\.?|co\.?|corp\.?|lp|llp|pllc|pc)$", re.I)
+LEGAL_WORDS = {"inc", "llc", "l", "c", "ltd", "co", "corp", "corporation", "company", "lp", "llp", "pllc", "pc"}
 SNIPPET_END = re.compile(r"(?:Experience|Location|Education|Seniority|Current role)\s*:|View \S.{0,60}profile on LinkedIn", re.I)
 
 
 def _shows_no_role(title, content, firms):
     """True only when a LinkedIn result says nothing about the person's role and names no other firm: after the name the
-    headline holds only "--", this firm's name (and its legal ending) with no role word, and credentials after a comma;
-    the snippet before its first "Experience:"/"Location:"/"Education:" holds no role word and no other firm; every
+    headline holds only "--" or this firm's whole name (its own words and legal endings, nothing else), and credentials
+    after a comma;
+    the snippet before its first "Experience:"/"Location:"/"Education:" holds no role word and no other word; every
     "Experience:" names this firm; nothing says retired, former or ex-. Anything else is a reading that does not support
     the page, never silence (two code-review rounds on leadforge #20)."""
     def firm_only(x):
@@ -417,8 +418,16 @@ def _shows_no_role(title, content, firms):
             return True
         if ROLE_WORD.search(x) or TITLE.search(x) or ROLE_NOT_TOP.search(x) or re.search(r"\s(?:at|@)\s", " " + x + " "):
             return False
-        pieces = [y.strip() for y in x.split(",") if y.strip()]
-        return any(f and same_firm_name(pieces[0], f) for f in firms) and all(LEGAL.match(y) for y in pieces[1:])
+        # the whole part must be this firm's name: once the firm's own words, legal endings and "the" are taken out,
+        # nothing may be left ("Example Builders HR", "Example Builders / Other Co", "Example Realty" all leave a word)
+        words = re.findall(r"[a-z0-9]+", x.lower())
+        for f in firms:
+            mine = set(re.findall(r"[a-z0-9]+", (f or "").lower()))
+            key = _distinct(f) or (mine - FIRM_SUFFIXES)        # a filler-only firm name: all of its words are the key
+            if f and words and (set(words) & key if _distinct(f) else key <= set(words)) and \
+                    all(w in mine or w in LEGAL_WORDS or w == "the" for w in words):
+                return True
+        return False
     text = (title or "") + " " + (content or "")
     if RETIRED.search(text):
         return False
@@ -433,11 +442,9 @@ def _shows_no_role(title, content, firms):
     head = SNIPPET_END.split(c, maxsplit=1)[0]
     head = re.sub(r"^\s*[A-Z][a-z]{2} \d{1,2}, \d{4}\s*·", "", head)        # a dated post's date
     for piece in re.split(r"\s+·\s+|·", head):
-        if piece.strip() and not firm_only(piece):
-            if len(piece) > 60 and not (ROLE_WORD.search(piece) or TITLE.search(piece) or ROLE_NOT_TOP.search(piece)):
-                continue                                 # a long sentence with no role word: a bio line, says nothing
+        if piece.strip() and not firm_only(piece):      # a bio line too: it may name another firm with no role word
             return False
-    return all(firm_only(x) for x in re.findall(r"Experience:\s*([^·|\n]+?)\s*(?:·|\||$)", c))
+    return all(firm_only(x) for x in re.findall(r"Experience:\s*([^·|\n]+?)\s*(?:·|\||\n|$)", c))
 
 
 def profile_check(name, firm_name, http=None, budget=None, also=()):
