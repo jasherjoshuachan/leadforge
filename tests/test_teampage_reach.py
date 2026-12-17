@@ -116,6 +116,43 @@ class Reach(unittest.TestCase):
         self.assertEqual(sn("<title>Building Communities for Life</title>", "liverangewater.com"), "")  # a tagline is no name
         self.assertEqual(sn("<title>Home | The Founders Group</title>"), "")                  # no address, no trust
 
+    def test_the_host_must_carry_a_whole_word_or_a_long_one(self):
+        sn = teampage.site_name
+        self.assertEqual(sn("<title>New Beginnings</title>", "newtownhomes.com"), "")           # "new" inside "newtown" is no match
+        self.assertEqual(sn("<title>Oak Hill Partners</title>", "soakhills.com"), "")            # nor "oak" inside "soakhills"
+        self.assertEqual(sn("<title>Oak Hill Partners</title>", "oak-hill.com"), "Oak Hill Partners")   # whole host parts
+        self.assertEqual(sn("<title>Oak Hill Partners</title>", "oakhill.com"), "Oak Hill Partners")    # cuts into its words
+        self.assertEqual(sn("<title>Range Water</title>", "liverangewater.com"), "Range Water")
+        self.assertEqual(sn("<title>Hill Country Homes</title>", "thehillgroup.com"), "Hill Country Homes")
+        self.assertEqual(sn("<title>Hill Country Homes</title>", "chillhomes.com"), "")
+        self.assertEqual(sn("<title>Oak Partners</title>", "www.oak.co.uk"), "Oak Partners")
+        self.assertEqual(sn("<title>RangeWater</title>", "liverangewater.com"), "RangeWater")
+        self.assertEqual(sn("<title>The Founders Group</title>", "www.thefoundersgroup.com"), "The Founders Group")
+        self.assertEqual(sn("<title>Acme Homes</title>", "notacme.com"), "Acme Homes")          # 4+ letters may sit inside
+        self.assertEqual(sn("<title>Living Homes</title>", "livinghomes.com"), "Living Homes")  # filler-only: the whole name
+        self.assertEqual(sn("<title>Living Homes</title>", "livinghomesforsale.com"), "")
+        self.assertEqual(sn("<title>Living Homes</title>", "com"), "")
+
+    def test_a_firm_named_only_with_filler_words_is_matched_by_its_whole_name(self):
+        raf = teampage.role_at_firm
+        self.assertEqual(raf("President at Living Homes", "Living Homes LLC"), ("President", True))
+        self.assertEqual(raf("CEO at Living Homes, Inc.", "The Living Homes LLC"), ("CEO", True))
+        self.assertEqual(raf("Founder, LivingHomes", "Living Homes LLC"), ("Founder", True))
+        self.assertEqual(raf("President at Living Homes Realty", "Living Homes LLC"), ("President", False))  # another firm
+        self.assertEqual(raf("President at Home Builders Association", "Living Homes LLC"), ("President", False))
+        self.assertEqual(raf("President at Back to Basics Inc", "Welcome To Our Story Group"), ("President", False))
+
+    def test_a_moved_firms_people_carry_the_landed_domain(self):
+        home = '<meta property="og:site_name" content="The Founders Group"><a href="/our-team">Team</a>'
+        s = Site({"https://founders.test/": home, "https://founders.test/our-team": TEAM},
+                 moved={"https://oldname.test": "https://founders.test/"},
+                 profiles={"Ross Mac": ("https://www.linkedin.com/in/rossmac", "Ross Mac - Principal - The Founders Group | LinkedIn")})
+        self.assertEqual(teampage.people("Old Name Companies", http=s, domain="oldname.test")[0].domain, "founders.test")
+        s = Site({"https://same.test/": '<a href="/our-team">Team</a>', "https://same.test/our-team": TEAM},
+                 moved={"https://same.test": "https://same.test/"},
+                 profiles={"Ross Mac": ("https://www.linkedin.com/in/rossmac", "Ross Mac - Principal - Same Co | LinkedIn")})
+        self.assertEqual(teampage.people("Same Co", http=s, domain="same.test")[0].domain, "")   # not moved: the firm's own
+
     def test_filler_words_are_never_a_shared_firm_word(self):
         self.assertEqual(teampage.role_at_firm("President at Back to Basics Inc", "Welcome To Our Story Group"), ("President", False))
         self.assertEqual(teampage.role_at_firm("Principal at The Founders Group", "Founders Group"), ("Principal", True))

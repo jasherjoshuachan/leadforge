@@ -154,7 +154,6 @@ def site_name(page, host=""):
     """The site's own name, trusted only when the site's address carries it: og:site_name, else a part of the <title>, kept
     only if one of its distinctive words (no filler, suffix or industry words) is in the host name ("Home | The Founders
     Group" on thefoundersgroup.com -> "The Founders Group"; a tagline or "Our Story" -> ""). Without a host, "" always."""
-    compact = re.sub(r"[^a-z0-9]", "", host.lower())
     m = (re.search(r'(?is)<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']{2,80})', page)
          or re.search(r'(?is)<meta[^>]+content=["\']([^"\']{2,80})["\'][^>]+property=["\']og:site_name', page))
     parts = [html.unescape(m.group(1)).strip()] if m else []
@@ -162,9 +161,54 @@ def site_name(page, host=""):
         t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
         parts = [p.strip() for p in re.split(r"\s+[|\-–—:]\s+", html.unescape(t.group(1)).strip())] if t else []
     for p in parts:
-        if p and not GENERIC_TITLE.match(p) and len(p) <= 80 and compact and any(len(w) > 2 and w in compact for w in _distinct(p)):
+        if p and not GENERIC_TITLE.match(p) and len(p) <= 80 and _in_host(p, host):
             return re.sub(r"(?i)^(welcome to|about)\s+", "", p).strip()
     return ""
+
+
+def _host_tokens(host):
+    """The host's name parts, split on dots and hyphens, without www and the top-level part ("live-rangewater.co.uk" ->
+    ["live", "rangewater", "co"])."""
+    parts = [t for t in re.split(r"[.\-]+", re.sub(r"^www\.", "", (host or "").lower())) if t]
+    return parts[:-1] if len(parts) > 1 else parts
+
+
+HOST_AFFIXES = {"the", "live", "get", "go", "my", "try", "join", "visit", "meet", "hq", "usa", "us", "online", "web", "inc",
+                "llc", "co", "corp", "ltd", "lp"}
+
+
+def _splits_into(token, vocab, distinct):
+    """Can the host part be cut, end to end, into words of vocab, with at least one of them a distinctive name word?
+    ("thefoundersgroup" -> the + founders + group)."""
+    reach = {0: False}                       # position -> a distinctive word was used on the way there
+    for i in range(len(token)):
+        if i not in reach:
+            continue
+        for j in range(i + 2, len(token) + 1):
+            w = token[i:j]
+            if w in vocab:
+                reach[j] = reach.get(j, False) or reach[i] or w in distinct
+    return reach.get(len(token), False)
+
+
+def _in_host(name, host):
+    """True when the host carries the name: a distinctive word is a whole host part (oak-hill.com), a word of 4+ letters
+    opens or closes one (liverangewater.com, notacme.com), or a part cuts fully into the name's words and filler
+    (thefoundersgroup.com). Never a short word buried inside another ("New Beginnings" is not newtownhomes.com, "Oak Hill"
+    is not soakhills.com). A name made only of filler words ("Living Homes") counts when the whole name, run together, is a
+    host part (livinghomes.com)."""
+    tokens = _host_tokens(host)
+    if not tokens:
+        return False
+    words = _distinct(name)
+    if not words:
+        whole = _compact_name(name)
+        return len(whole) >= 4 and whole in tokens
+    vocab = set(re.findall(r"[a-z0-9]+", name.lower())) | GENERIC_FIRM_WORDS | STOP_WORDS | HOST_AFFIXES
+    for t in tokens:
+        if t in words or any(len(w) >= 4 and (t.startswith(w) or t.endswith(w)) for w in words) or _splits_into(t, vocab, words):
+            return True
+    return False
 
 
 def _parked(final, page):
@@ -229,6 +273,24 @@ def _distinct(x):
     return {w for w in re.findall(r"[a-z0-9]+", (x or "").lower()) if w not in GENERIC_FIRM_WORDS and w not in STOP_WORDS and len(w) > 1}
 
 
+FIRM_SUFFIXES = {"the", "llc", "inc", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc"}
+
+
+def _compact_name(x):
+    """The name run together without "the" and legal suffixes: "Living Homes, LLC" -> "livinghomes"."""
+    return "".join(w for w in re.findall(r"[a-z0-9]+", (x or "").lower()) if w not in FIRM_SUFFIXES)
+
+
+def same_firm_name(org, firm_name):
+    """Does the organisation in a role name this firm? By a shared distinctive word; for a firm whose name is only filler
+    words ("Living Homes LLC"), by the whole name (legal suffixes aside), since a single filler word proves nothing."""
+    mine = _distinct(firm_name)
+    if mine:
+        return bool(_distinct(org) & mine)
+    whole = _compact_name(firm_name)
+    return bool(whole) and _compact_name(org) == whole
+
+
 def role_at_firm(role, firm_name):
     """(role without its organisation, ok). A role that names an organisation ("COO at X", "President, X") counts only when
     X shares a distinctive word with the firm: a team page also lists people whose own role is at another company."""
@@ -236,7 +298,7 @@ def role_at_firm(role, firm_name):
          or re.match(r"^(.*?\b(?:ceo|president|founder|owner|principal|chairman|chair|partner|coo|cfo))\s+of\s+(.+)$", role, re.I))
     if not m or not TITLE.search(m.group(1)) or TITLE.search(m.group(2)) and not re.search(r"\s(?:at|@)\s", role):
         return role, True                    # no organisation in it ("CEO, President" is two titles, not a company)
-    return m.group(1).strip(), bool(_distinct(m.group(2)) & _distinct(firm_name))
+    return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
 
 def linkedin_for(name, firm_name, http=None, budget=None, also=()):
@@ -335,6 +397,7 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
         if not link:
             continue
         # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
-        out.append(Person(name=n, firm=firm_out, title=role, linkedin=link, source=NAME,
+        # domain: the host the site lives on now, so the email is looked for (and checked) at the firm's current address
+        out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
                           evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
     return out

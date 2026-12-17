@@ -81,6 +81,32 @@ class RecordsPipeline(unittest.TestCase):
         firms = records.read_csv(os.path.join(self.out, "firms.csv"))
         self.assertEqual([(f.name, f.legal_name) for f in firms], [("Alpha Homes", "ALPHA HOMES LLC"), ("Beta Properties", "BETA PROPERTIES INC")])
 
+    def test_a_moved_firms_email_is_looked_for_at_its_current_domain(self):
+        """A people service that followed the firm's site to its new host (teampage, a moved firm) puts that host on the
+        Person; the email finder, the email check and the domain column use it, not the old one (17 Dec 2026 review)."""
+        from leadforge.models import EmailFind
+        asked = []
+        finder = types.SimpleNamespace(NAME="fakefind", CAPABILITIES=("email_find",))
+
+        def find_email(first, last, domain, http=None, budget=None):
+            asked.append(domain)
+            return EmailFind(email=f"{first.lower()}@{domain}", confidence=0.9, status="found", source="fakefind")
+        finder.find_email = find_email
+
+        def moved(n):
+            p = person(n)
+            if n.startswith("Alpha"):
+                p.domain = "alphanew.example"
+            return p
+        mover = fake_service("mover", ("people",), people=lambda n: [moved(n)])
+        with mock.patch.dict(ALL, {"mover": mover, "fakefind": finder}):
+            pipeline.run(self.profile(people_service=["mover"], email_finder="fakefind",
+                                      caps={"fakeweb": 10, "mover": 10, "fakefind": 10}), self.out, log=lambda *_: None, env_check=False)
+        self.assertEqual(asked, ["alphanew.example", "beta.example"])     # a firm that did not move keeps its own domain
+        got = {r["firm"]: (r["domain"], r["email"]) for r in self.rows()}
+        self.assertEqual(got["Alpha Homes"], ("alphanew.example", "jane@alphanew.example"))
+        self.assertEqual(got["Beta Properties"], ("beta.example", "jane@beta.example"))
+
     def test_excluded_firms_cost_no_website_search(self):
         """exclude_companies is applied BEFORE the paid website search (12 Dec 2026 review: it used to run after, so every
         firm an earlier run had searched was searched again, biggest first, out of the run's share)."""
