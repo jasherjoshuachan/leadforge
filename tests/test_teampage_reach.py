@@ -1,5 +1,5 @@
 """Team-page reach (17 Dec 2026 fair test, M-PR89/M-PR95): sites that redirect to a parent company, sites that answer only on
-www, and link order, which cost the reader 4 of Veinore's 5 kept leads."""
+www, and link order, which cost the reader 4 of a rival tool's 5 kept leads."""
 import os
 import unittest
 from unittest import mock
