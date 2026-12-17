@@ -402,11 +402,40 @@ ROLE_WORD = re.compile(r"\b(manager|engineer|broker|agent|estimator|superintende
                        re.I)
 CREDENTIAL = re.compile(r"^(?:mba|pmp|cpa|ccim|sior|cpm|phd|ph\.d\.|jd|pe|esq\.?|jr\.?|sr\.?|ii|iii|iv|leed ap|cfa|cfp)$", re.I)
 LEGAL_WORDS = (FIRM_SUFFIXES - {"the"}) | {"l", "c"}      # "L.L.C." splits into l, l, c
-# parts of a LinkedIn snippet that say nothing about a role; everything else in it must be this firm's name
+# parts of a LinkedIn snippet that say nothing about a role; everything else in it must be this firm's name. Each cut-out
+# is checked on its own before it is dropped (_neutral): a role, another label or a separator inside one keeps it in.
 NEUTRAL = re.compile(r"(?:Location|Education)\s*:\s*(?:\b(?:St|Ft|Mt)\.\s|[^·\n.])+"
                      r"|\d[\d,.]*[KkMm]?\+?\s+(?:connections|followers)(?:\s+on\s+LinkedIn)?"
-                     r"|View\s[^.·\n]{0,80}?profile on LinkedIn(?:,[^.·\n]*)?"
+                     r"|View\s[^·\n]{0,120}?profile on LinkedIn(?:,[^.·\n]*)?"
                      r"|\b[A-Z][a-z]{2} \d{1,2}, \d{4}\b", re.I)
+_CRED = r"(?:MBA|PMP|CPA|CCIM|SIOR|CPM|PhD|Ph\.D\.|JD|PE|Esq\.?|Jr\.?|Sr\.?|II|III|IV|CFA|CFP)"
+VIEW_LINE = re.compile(r"View\s+(?P<who>[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,4}(?:,\s*" + _CRED + r")*)['’]s\s+profile on "
+                       r"LinkedIn(?:,\s+(?:a|the)\s+(?:world['’]s\s+largest\s+)?professional\s+community"
+                       r"(?:\s+of\s+[\d.,]+\s*(?:billion|million)?\s*members)?)?\.?$")
+STUFFED = re.compile(r"[|;!…]|\s[-–—]\s|\.\.\.|:\s*$|\b[A-Z][a-z]+(?:\s+[a-z]+)?\s*:", re.I)
+
+
+def _neutral(part):
+    """Is this cut-out of a snippet really free of any role? (code review round five on leadforge #20)"""
+    p = part.strip()
+    if p.lower().startswith("view"):                          # LinkedIn's fixed line, with only a name in it
+        m = VIEW_LINE.match(p)
+        return bool(m) and not (ROLE_WORD.search(m["who"]) or TITLE.search(m["who"]) or RETIRED.search(m["who"]))
+    if ROLE_WORD.search(p) or TITLE.search(p) or ROLE_NOT_TOP.search(p) or RETIRED.search(p) or "@" in p:
+        return False
+    label, _, value = p.partition(":")
+    if not value:                                            # a count or a date
+        return True
+    if STUFFED.search(value):                                # a second "Label:", or a separator a role could hide behind
+        return False
+    words = re.findall(r"[a-z0-9]+", value.lower())
+    if len(words) > (6 if label.strip().lower() == "location" else 10) or set(words) & LEGAL_WORDS:
+        return False                                         # longer than a place or a school, or a company's legal ending
+    if label.strip().lower() == "location":
+        return not re.search(r"\b(?:at|of)\b", value, re.I)
+    # Education: "University of Texas at Austin" is a school's name; "at"/"of" after a comma, or a verb, is not
+    return not (re.search(r",[^,]*\b(?:at|of)\b", value, re.I) or
+                re.search(r"\b(?:works?|working|worked|employed|joined|joining|now|currently|serves?|serving)\b", value, re.I))
 
 
 def _shows_no_role(title, content, firms):
@@ -442,7 +471,7 @@ def _shows_no_role(title, content, firms):
         return False                                     # "Name, Leasing Manager"
     if not all(firm_only(x) for x in rest):
         return False
-    c = NEUTRAL.sub(" · ", content or "")
+    c = NEUTRAL.sub(lambda m: " · " if _neutral(m.group(0)) else m.group(0), content or "")
     c = re.sub(r"\bExperience\s*:\s*", " · ", c, flags=re.I)
     return all(firm_only(piece) for piece in re.split(r"\s*·\s*|\n|\|\s|(?<=[a-z0-9)])\.(?:\s+|$)", c))
 

@@ -325,6 +325,33 @@ class TeamPage(unittest.TestCase):
         self.assertTrue(teampage._shows_no_role("Alan Abel - Living Homes LLC | LinkedIn", "", ("Living Homes",)))   # filler-only name
         self.assertFalse(teampage._shows_no_role("Alan Abel - Living | LinkedIn", "", ("Living Homes",)))
 
+    def test_a_role_hidden_inside_a_neutral_part_of_the_snippet_is_read(self):
+        # code review round five on leadforge #20: Location/Education values and LinkedIn's "View" line are dropped only
+        # when they hold nothing else
+        firms, title = ("Acme Builders LLC",), "Jane Doe - Acme Builders | LinkedIn"
+        for snippet in ("Location: Houston | Current role: Partner at OtherCo",
+                        "Location: Houston, Texas Experience: OtherCo Inc",
+                        "Education: Rice University Current role: Partner at OtherCo",
+                        "Education: Rice University Seniority: Owner",
+                        "Location: Houston, Texas, CEO of OtherCo",
+                        "Location: Houston; Owner of OtherCo",
+                        "Location: Houston - President, OtherCo",
+                        "Location: Houston \u2026 CEO at OtherCo",
+                        "Location: Houston! CEO at OtherCo",
+                        "Location: St. Louis Partner at OtherCo",
+                        "View Jane Doe, CEO at OtherCo's profile on LinkedIn",
+                        "View Jane Doe's profile on LinkedIn, CEO at OtherCo; 500+ connections",
+                        "Location: Houston, Texas, working at OtherCo",
+                        "Education: Rice University, works at OtherCo",
+                        "Location: Houston OtherCo Inc",
+                        "Location: Houston, Texas and also helping grow a family business today"):
+            self.assertFalse(teampage._shows_no_role(title, snippet, firms), snippet)
+        for snippet in ("Experience: Acme Builders · Education: University of Texas at Austin · Location: St. Louis, Missouri",
+                        "Experience: Acme Builders · Location: Houston, Texas, United States · 1.2K followers",
+                        "View Jane Doe, MBA\u2019s profile on LinkedIn, the world\u2019s largest professional community.",
+                        "Nov 17, 2022 \u00b7 Experience: Acme Builders"):
+            self.assertTrue(teampage._shows_no_role(title, snippet, firms), snippet)
+
     def test_a_failed_search_checks_nothing_so_ships_nobody(self):
         class EnginesDown(Fake):
             def request(self, method, url, **kw):
