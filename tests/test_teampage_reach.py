@@ -105,10 +105,20 @@ class Reach(unittest.TestCase):
                 self.assertNotIn("https://www.x.test", s.urls)
 
     def test_site_name_is_specific_or_nothing(self):
-        self.assertEqual(teampage.site_name("<title>Home | The Founders Group</title>"), "The Founders Group")
-        self.assertEqual(teampage.site_name("<title>Home</title>"), "")
-        self.assertEqual(teampage.site_name("<title>Welcome - Real Estate Services</title>"), "")
-        self.assertEqual(teampage.site_name('<meta property="og:site_name" content="RangeWater Residential">'), "RangeWater Residential")
+        sn = teampage.site_name
+        self.assertEqual(sn("<title>Home | The Founders Group</title>", "thefoundersgroup.com"), "The Founders Group")
+        self.assertEqual(sn("<title>Welcome to The Founders Group</title>", "thefoundersgroup.com"), "The Founders Group")
+        self.assertEqual(sn('<meta property="og:site_name" content="RangeWater Residential">', "liverangewater.com"), "RangeWater Residential")
+        self.assertEqual(sn("<title>Home</title>", "x.test"), "")
+        self.assertEqual(sn("<title>Welcome - Real Estate Services</title>", "x.test"), "")
+        self.assertEqual(sn("<title>Our Story - Acme</title>", "other-firm.test"), "")       # the name must be in the address
+        self.assertEqual(sn("<title>Building Communities for Life | RangeWater</title>", "liverangewater.com"), "RangeWater")
+        self.assertEqual(sn("<title>Building Communities for Life</title>", "liverangewater.com"), "")  # a tagline is no name
+        self.assertEqual(sn("<title>Home | The Founders Group</title>"), "")                  # no address, no trust
+
+    def test_filler_words_are_never_a_shared_firm_word(self):
+        self.assertEqual(teampage.role_at_firm("President at Back to Basics Inc", "Welcome To Our Story Group"), ("President", False))
+        self.assertEqual(teampage.role_at_firm("Principal at The Founders Group", "Founders Group"), ("Principal", True))
 
     def test_a_generic_landed_name_never_widens_the_profile_check(self):
         home = '<title>Home</title><a href="/our-team">Team</a>'

@@ -150,9 +150,11 @@ PARKED_PAGE = re.compile(r"(this domain (name )?(is|may be) for sale|buy this do
                          r"parked (free|domain)|this domain has been registered|make an offer on this domain)", re.I)
 
 
-def site_name(page):
-    """The site's own specific name: og:site_name, else the first part of the <title> that is not a generic word ("Home |
-    The Founders Group" -> "The Founders Group"). "" when there is none or it is only generic words (never "Home")."""
+def site_name(page, host=""):
+    """The site's own name, trusted only when the site's address carries it: og:site_name, else a part of the <title>, kept
+    only if one of its distinctive words (no filler, suffix or industry words) is in the host name ("Home | The Founders
+    Group" on thefoundersgroup.com -> "The Founders Group"; a tagline or "Our Story" -> ""). Without a host, "" always."""
+    compact = re.sub(r"[^a-z0-9]", "", host.lower())
     m = (re.search(r'(?is)<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']{2,80})', page)
          or re.search(r'(?is)<meta[^>]+content=["\']([^"\']{2,80})["\'][^>]+property=["\']og:site_name', page))
     parts = [html.unescape(m.group(1)).strip()] if m else []
@@ -160,9 +162,8 @@ def site_name(page):
         t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
         parts = [p.strip() for p in re.split(r"\s+[|\-–—:]\s+", html.unescape(t.group(1)).strip())] if t else []
     for p in parts:
-        distinctive = [w for w in re.findall(r"[a-z0-9]+", p.lower()) if w not in GENERIC_FIRM_WORDS and len(w) > 1]
-        if p and not GENERIC_TITLE.match(p) and distinctive and len(p) <= 80:
-            return p
+        if p and not GENERIC_TITLE.match(p) and len(p) <= 80 and compact and any(len(w) > 2 and w in compact for w in _distinct(p)):
+            return re.sub(r"(?i)^(welcome to|about)\s+", "", p).strip()
     return ""
 
 
@@ -218,6 +219,16 @@ GENERIC_FIRM_WORDS = {"the", "a", "and", "of", "group", "company", "companies", 
                       "corporation", "properties", "property", "real", "estate", "partners", "holdings", "services", "lp", "ltd"}
 
 
+STOP_WORDS = {"to", "for", "our", "your", "we", "us", "welcome", "story", "at", "in", "on", "with", "by", "an", "is", "are",
+              "from", "life", "living", "home", "homes", "building", "build", "communities", "community", "residential",
+              "official", "site", "page", "about", "news", "people", "team", "leadership", "contact"}
+
+
+def _distinct(x):
+    """The words of a name that can tell one firm from another (no firm suffixes, filler or industry words)."""
+    return {w for w in re.findall(r"[a-z0-9]+", (x or "").lower()) if w not in GENERIC_FIRM_WORDS and w not in STOP_WORDS and len(w) > 1}
+
+
 def role_at_firm(role, firm_name):
     """(role without its organisation, ok). A role that names an organisation ("COO at X", "President, X") counts only when
     X shares a distinctive word with the firm: a team page also lists people whose own role is at another company."""
@@ -225,8 +236,7 @@ def role_at_firm(role, firm_name):
          or re.match(r"^(.*?\b(?:ceo|president|founder|owner|principal|chairman|chair|partner|coo|cfo))\s+of\s+(.+)$", role, re.I))
     if not m or not TITLE.search(m.group(1)) or TITLE.search(m.group(2)) and not re.search(r"\s(?:at|@)\s", role):
         return role, True                    # no organisation in it ("CEO, President" is two titles, not a company)
-    words = lambda x: {w for w in re.findall(r"[a-z0-9]+", x.lower()) if w not in GENERIC_FIRM_WORDS and len(w) > 1}
-    return m.group(1).strip(), bool(words(m.group(2)) & words(firm_name))
+    return m.group(1).strip(), bool(_distinct(m.group(2)) & _distinct(firm_name))
 
 
 def linkedin_for(name, firm_name, http=None, budget=None, also=()):
@@ -287,7 +297,7 @@ def site_people(http, budget, domain, info=None):
         if _parked(final, home):                         # a parked or for-sale domain is no site at all
             return []
         if info is not None:
-            info.update(moved_to=_host(final), site_name=site_name(home))
+            info.update(moved_to=_host(final), site_name=site_name(home, _host(final)))
     base = _origin(final)                                # links are kept and fetched on the host the visitor lands on
     pages = [(base, home)]
     for url in _links(home, base)[:MAX_PAGES]:
