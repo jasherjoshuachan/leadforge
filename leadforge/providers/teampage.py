@@ -391,14 +391,17 @@ def role_at_firm(role, firm_name):
     return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
 
-def linkedin_for(name, firm_name, http=None, budget=None, also=()):
-    """One SearXNG search for this person's public LinkedIn profile, returned as (link, role, text). Kept only if the result
-    names the person AND the person's own role there (profile_role) is a top title with no lower word in it: the page's
-    name-title pairing is a layout guess, this is the independent check that drops a mispaired vice president or manager."""
+def profile_check(name, firm_name, http=None, budget=None, also=()):
+    """One SearXNG search for this person's public LinkedIn profile -> (status, link, role, text). status is "confirmed" (the
+    result names the person AND the person's own role there, profile_role, is a top title at this firm with no lower word in
+    it), "contradicted" (their profile is there but does not confirm that), "none" (the search answered and no result is
+    this person's profile) or "failed" (every search engine behind SearXNG failed, so nothing was checked). The page's
+    name-title pairing is a layout guess; this is the independent check that drops a mispaired vice president or manager."""
     if budget:
         budget.spend(searxng.NAME, 1, "profile " + name)
     last = name.split()[-1].lower()
-    for it in searxng.search(f'"{name}" {firm_name} linkedin', http).get("results", []):
+    r = searxng.search(f'"{name}" {firm_name} linkedin', http) or {}
+    for it in r.get("results", []):
         link = re.sub(r"^https?://([a-z]{2,3}\.)?linkedin\.com", "https://www.linkedin.com", (it.get("url") or "").split("?")[0].rstrip("/"))
         if "linkedin.com/in/" not in link or last not in (it.get("title") or "").lower():
             continue
@@ -408,9 +411,17 @@ def linkedin_for(name, firm_name, http=None, budget=None, also=()):
             if not same_firm:
                 role, same_firm = role_at_firm(found_role, other)
         if top_role(role) and same_firm:
-            return link, role, (it.get("title") or "") + " | " + (it.get("content") or "")
-        return "", "", ""                # this person's profile, but it does not confirm a top title
-    return "", "", ""
+            return "confirmed", link, role, (it.get("title") or "") + " | " + (it.get("content") or "")
+        return "contradicted", "", "", ""        # this person's profile, but it does not confirm a top title
+    if not r.get("results") and r.get("unresponsive_engines"):
+        return "failed", "", "", ""
+    return "none", "", "", ""
+
+
+def linkedin_for(name, firm_name, http=None, budget=None, also=()):
+    """(link, role, text) for a profile that confirms a top title at this firm, else ("", "", "")."""
+    status, link, role, text = profile_check(name, firm_name, http, budget, also)
+    return (link, role, text) if status == "confirmed" else ("", "", "")
 
 
 def site_people(http, budget, domain, info=None):
@@ -468,7 +479,11 @@ def site_people(http, budget, domain, info=None):
 
 
 def people(firm_name, titles=None, http=None, budget=None, domain=""):
-    """Decision-makers named on the firm's own site, each with a LinkedIn profile when one is found."""
+    """Decision-makers named on the firm's own site. Each goes out with a LinkedIn profile when one confirms the top title.
+    One the profile search finds no profile for at all still goes out, as the "site" tier (M-PR96): the firm's own
+    leadership page is the evidence, linkedin is empty and extra["tier"] is "site", after every profile-confirmed person.
+    A profile that contradicts the page (another role, another firm) still drops the person; so does a search that failed,
+    and so does a site that moved to a host whose own name could not be read."""
     if not domain:
         return []
     http = http or Transport()
@@ -484,13 +499,22 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     # a page title that names another organisation ("Managing Director, Trinity Capital" on an advisors page) is someone
     # else's role: skipped before a lookup is spent on it (M-PR95 benchmark: 5 of the site reader's 16 wrong people)
     found = [x for x in found if role_at_firm(x[1], firm_out)[1] or role_at_firm(x[1], firm_name)[1]]
-    out = []
+    # the site tier rests on the page being the firm's own: a site that moved to a host whose own name we could not read
+    # may be someone else's, so only a profile-confirmed person goes out from it
+    own_site = bool(landed) or not info.get("moved_to")
+    out, site = [], []
     for n, t, _ in found[:MAX_PEOPLE]:
-        link, role, snippet = linkedin_for(n, firm_out, http, budget, also=(firm_name,) if landed else ())
-        if not link:
-            continue
-        # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
+        status, link, role, snippet = profile_check(n, firm_out, http, budget, also=(firm_name,) if landed else ())
         # domain: the host the site lives on now, so the email is looked for (and checked) at the firm's current address
-        out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
-                          evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
-    return out
+        if status == "confirmed":
+            # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
+            out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
+                              evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
+        elif status == "none" and own_site:
+            page_role = role_at_firm(t, firm_out)[0] or role_at_firm(t, firm_name)[0] or t
+            if top_role(page_role):
+                site.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=page_role, linkedin="",
+                                   source=NAME, extra={"tier": "site"},
+                                   evidence=f"{n} - {page_role} - {firm_out} (site only: no LinkedIn profile found; "
+                                            f"team page {where[n]} reads: {t}{moved})"[:500]))
+    return out + site

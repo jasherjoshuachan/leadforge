@@ -107,6 +107,25 @@ class RecordsPipeline(unittest.TestCase):
         self.assertEqual(got["Alpha Homes"], ("alphanew.example", "jane@alphanew.example"))
         self.assertEqual(got["Beta Properties"], ("beta.example", "jane@beta.example"))
 
+    def test_a_site_tier_row_stays_marked_site_whatever_the_vet_says(self):
+        """M-PR96: a leader the firm's own page names, with no LinkedIn profile, goes out with an empty linkedin column and
+        confidence "site", even when the vet hook writes its own confidence, so nobody takes it for a LinkedIn-checked lead."""
+        def site(n):
+            return Person(name="Jane Roe", firm=n, title="President", evidence=f"Jane Roe - President - {n}", extra={"tier": "site"})
+
+        def vet(people, firm, profile):
+            for p in people:
+                p.extra["confidence"] = "auto"
+            return people
+        svc = fake_service("siteonly", ("people",), people=lambda n: [site(n)])
+        with mock.patch.dict(ALL, {"siteonly": svc}), \
+                mock.patch("leadforge.plugins.basic_vet_people", vet):
+            pipeline.run(self.profile(people_service=["siteonly"], caps={"fakeweb": 10, "siteonly": 10}), self.out,
+                         log=lambda *_: None, env_check=False)
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(r["linkedin"] == "" and r["confidence"] == "site" for r in rows), rows)
+
     def test_excluded_firms_cost_no_website_search(self):
         """exclude_companies is applied BEFORE the paid website search (12 Dec 2026 review: it used to run after, so every
         firm an earlier run had searched was searched again, biggest first, out of the run's share)."""

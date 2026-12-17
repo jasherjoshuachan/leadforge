@@ -200,13 +200,55 @@ class TeamPage(unittest.TestCase):
         self.assertEqual(teampage.people("Example Builders", http=Fake(pages=SITE)), [])
         self.assertEqual(teampage.people("Example Builders", http=Fake(), domain="dead.test"), [])
 
-    def test_a_person_without_a_matching_profile_is_dropped(self):
+    def test_a_leader_with_no_profile_at_all_goes_out_as_the_site_tier(self):
+        # M-PR96: the search answered and no result is this person's profile: the firm's own page is the evidence
         class NoProfiles(Fake):
             def request(self, method, url, **kw):
                 if "/search?" in url:
                     return {"results": [{"url": "https://www.linkedin.com/in/x", "title": "Somebody Else | LinkedIn"}]}
                 return super().request(method, url, **kw)
-        self.assertEqual(teampage.people("Example Builders", http=NoProfiles(pages=SITE), domain="example-builders.test"), [])
+        out = teampage.people("Example Builders", http=NoProfiles(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, p.title) for p in out],
+                         [("Jane Q. Roe", "President & CEO"), ("John Doe", "Founder"), ("Sam Poe", "Chief Financial Officer")])
+        for p in out:
+            self.assertEqual(p.linkedin, "")
+            self.assertEqual(p.extra, {"tier": "site"})
+            self.assertIn("site only: no LinkedIn profile found", p.evidence)
+            self.assertIn("example-builders.test/leadership", p.evidence)
+
+    def test_profile_confirmed_people_come_before_the_site_tier(self):
+        class OnlySam(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url and "Sam" not in url:
+                    return {"results": []}
+                return super().request(method, url, **kw)
+        out = teampage.people("Example Builders", http=OnlySam(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, bool(p.linkedin)) for p in out], [("Sam Poe", True), ("Jane Q. Roe", False), ("John Doe", False)])
+
+    def test_a_profile_that_contradicts_the_page_still_drops_the_person(self):
+        class Contradicts(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+                    return {"results": [{"url": "https://www.linkedin.com/in/p", "title": f"{name} - Property Manager - Example Builders | LinkedIn"}]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.people("Example Builders", http=Contradicts(pages=SITE), domain="example-builders.test"), [])
+
+    def test_a_failed_search_checks_nothing_so_ships_nobody(self):
+        class EnginesDown(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    return {"results": [], "unresponsive_engines": [["bing", "timeout"]]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.people("Example Builders", http=EnginesDown(pages=SITE), domain="example-builders.test"), [])
+
+    def test_the_basic_vet_keeps_two_site_tier_people_at_one_firm(self):
+        from leadforge.models import Firm, Person
+        from leadforge.plugins import basic_vet_people
+        ps = [Person(name=n, firm="Example Builders", title="President", evidence=f"{n} - President - Example Builders")
+              for n in ("Ann Ash", "Bo Birch", "Ann Ash")]
+        kept = basic_vet_people(ps, Firm(name="Example Builders", domain="example-builders.test"), {"per_firm": 3})
+        self.assertEqual([p.name for p in kept], ["Ann Ash", "Bo Birch"])
 
     def test_page_reads_and_lookups_are_charged_to_their_caps(self):
         b = Budget({"teampage": 10, "searxng": 2}, strict=True)

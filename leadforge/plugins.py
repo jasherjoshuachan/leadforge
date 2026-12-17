@@ -54,10 +54,11 @@ def basic_vet_people(people, firm, profile):
     key = (firm.name.split() or [""])[0].lower()
     out, seen = [], set()
     for p in people:
-        if p.linkedin in seen:
+        who = p.linkedin or "name:" + p.name.lower()        # a site-tier person has no link (M-PR96): one per name
+        if who in seen:
             continue
         if TITLE_WORDS.search(p.evidence) and key in p.evidence.lower():
-            seen.add(p.linkedin)
+            seen.add(who)
             out.append(p)
     return out[: profile.get("per_firm", 2)]
 
