@@ -126,6 +126,25 @@ class RecordsPipeline(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertTrue(all(r["linkedin"] == "" and r["confidence"] == "site" for r in rows), rows)
 
+    def test_a_press_tier_row_stays_marked_press_whatever_the_vet_says(self):
+        """A leader whose LinkedIn result disagreed with the page but a third-party page confirms goes out with an empty
+        linkedin column and confidence "press", whatever the vet hook writes."""
+        def press(n):
+            return Person(name="Jane Roe", firm=n, title="President", evidence=f"Jane Roe - President - {n}", extra={"tier": "press"})
+
+        def vet(people, firm, profile):
+            for p in people:
+                p.extra["confidence"] = "auto"
+            return people
+        svc = fake_service("pressonly", ("people",), people=lambda n: [press(n)])
+        with mock.patch.dict(ALL, {"pressonly": svc}), \
+                mock.patch("leadforge.plugins.basic_vet_people", vet):
+            pipeline.run(self.profile(people_service=["pressonly"], caps={"fakeweb": 10, "pressonly": 10}), self.out,
+                         log=lambda *_: None, env_check=False)
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(r["linkedin"] == "" and r["confidence"] == "press" for r in rows), rows)
+
     def test_excluded_firms_cost_no_website_search(self):
         """exclude_companies is applied BEFORE the paid website search (12 Dec 2026 review: it used to run after, so every
         firm an earlier run had searched was searched again, biggest first, out of the run's share)."""

@@ -234,6 +234,119 @@ class TeamPage(unittest.TestCase):
                 return super().request(method, url, **kw)
         self.assertEqual(teampage.people("Example Builders", http=Contradicts(pages=SITE), domain="example-builders.test"), [])
 
+    def test_first_and_last_name_on_lines_of_their_own(self):
+        # M-PR95 real estate gap: <h3>Alan</h3><h3>Abel</h3><p>CEO</p>
+        page = ("<h2>Leadership</h2><p>Meet our team</p><h3>Alan</h3><h3>Abel</h3><p>CEO</p><p>Alan became CEO in 2019.</p>"
+                "<h3>Beth</h3><h3>Cole</h3><p>President</p><h3>Carl</h3><h3>Cole</h3><p>Executive Vice President</p>"
+                "<h3>Dora</h3><h3>Finch</h3><p>Chief Financial Officer</p>")
+        self.assertEqual(teampage.read_people(teampage._text(page)),
+                         [("Alan Abel", "CEO"), ("Beth Cole", "President"), ("Dora Finch", "Chief Financial Officer")])
+        # two one-word lines that are not a name are left alone
+        self.assertEqual(teampage._join_split_names(["Leadership", "Team", "President"]), ["Leadership", "Team", "President"])
+        self.assertEqual(teampage._join_split_names(["Facebook", "Instagram", "Jane Roe", "President"]),
+                         ["Facebook", "Instagram", "Jane Roe", "President"])
+
+    def test_a_cards_email_button_is_not_a_name(self):
+        # M-PR95 benchmark: "Email Tim" under each card read as a name and broke the name-above-title vote
+        page = ("<h2>Our Team</h2><h4>Tim Abel</h4><p>Owner &amp; President</p><a>Email Tim</a>"
+                "<h4>Dale Abel</h4><p>Vice President,</p><p>Business Development</p><a>Email Dale</a>"
+                "<h4>Pia Moss</h4><p>Vice President, Finance</p><a>Email Pia</a>")
+        self.assertEqual(teampage.read_people(teampage._text(page)), [("Tim Abel", "Owner & President")])
+
+    def test_a_name_ending_in_s_keeps_linkedins_view_line_neutral(self):
+        # "View Glenn Ames' profile on LinkedIn": the possessive of a name ending in s has no s after the apostrophe (M-PR95
+        # real estate gap: a CEO whose profile showed no role was dropped as contradicted)
+        for view in ("View Glen Ames\u2019 profile on LinkedIn, a professional community of 1 billion members.",
+                     "View Glen Ames' profile on LinkedIn"):
+            self.assertTrue(teampage._shows_no_role("Glen Ames - Example Builders | LinkedIn",
+                                                    "Experience: Example Builders \u00b7 Location: Atlanta \u00b7 500+ connections on LinkedIn. " + view,
+                                                    ("Example Builders",)), view)
+        self.assertFalse(teampage._shows_no_role("Glen Ames - Example Builders | LinkedIn",
+                                                 "Experience: Example Builders. View Glen Ames' VP profile on LinkedIn", ("Example Builders",)))
+
+    def test_press_check_needs_name_top_title_and_firm_in_one_phrase(self):
+        # the "press" tier's second source: a third-party page naming the person with a top title AT this firm
+        for title, content, url, kept in (
+                ("Jane Roe named President of Example Builders", "", "https://news.test/a", True),
+                ("Jane Roe - Example Builders", "Jane Roe is the chief financial officer at Example Builders Inc.", "https://dir.test/b", True),
+                ("Example Builders' CEO Jane Roe on 2027", "", "https://news.test/c", True),
+                ("The Real Deal", "Jane Roe | Managing Partner, Example Builders", "https://news.test/d", True),
+                ("Jane Q. Roe, President & CEO, Example Builders", "", "https://news.test/e", True),
+                ("Jane Roe, Vice President of Example Builders", "", "https://news.test/f", False),
+                ("Jane Roe, former CEO of Example Builders", "", "https://news.test/g", False),
+                ("Example Builders regional president Jane Roe", "", "https://news.test/h", False),
+                ("Jane Roe, President of Other Homes", "Example Builders hires", "https://news.test/i", False),
+                ("Jane Roe and the President of Example Builders", "", "https://news.test/j", False),
+                ("Jane Roe - President - Example Builders | LinkedIn", "", "https://www.linkedin.com/in/jane", False),
+                ("Jane Roe named President of Example Builders", "", "https://www.example-builders.test/news", False),
+                ("Jane Roe named President of Example Builders", "", "https://facebook.com/examplebuilders/posts/1", False)):
+            class OnePage(Fake):
+                def request(self, method, url, **kw):
+                    self.urls.append(url)
+                    return {"results": [{"url": url_, "title": title, "content": content}]}
+            url_ = url
+            got = teampage.press_check("Jane Roe", ["Example Builders"], ("example-builders.test",), http=OnePage())
+            self.assertEqual(bool(got), kept, (title, content, url))
+            if kept:
+                self.assertEqual(got[0], url)
+
+    def test_press_firm_is_written_to_its_last_distinctive_word(self):
+        self.assertEqual(teampage._press_firm("Acme Property Management"), "acme")
+        self.assertEqual(teampage._press_firm("Property Bridges Group"), "property bridges")
+        self.assertEqual(teampage._press_firm("Acme 3 Management Company"), "acme 3")
+        self.assertEqual(teampage._press_firm("Living Homes, LLC"), "living homes")
+
+    def test_a_contradicting_profile_with_a_press_page_goes_out_as_the_press_tier(self):
+        # the LinkedIn result shows another role (an old headline); a news page names the page's top title at this firm
+        class Press(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url and "linkedin" in url:
+                    self.urls.append(url)
+                    name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+                    return {"results": [{"url": "https://www.linkedin.com/in/p", "title": f"{name} - Broker - Other Realty | LinkedIn"}]}
+                if "/search?" in url:
+                    self.urls.append(url)
+                    if "Jane" in url:
+                        return {"results": [{"url": "https://news.test/roe", "title": "Jane Roe named President of Example Builders"}]}
+                    return {"results": []}
+                return super().request(method, url, **kw)
+        out = teampage.people("Example Builders", http=Press(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, p.title, p.linkedin, p.extra) for p in out],
+                         [("Jane Q. Roe", "President & CEO", "", {"tier": "press"})])
+        self.assertIn("press: https://news.test/roe", out[0].evidence)
+        self.assertIn("example-builders.test/leadership", out[0].evidence)
+
+    def test_a_retired_profile_drops_the_person_whatever_the_press_says(self):
+        class Retired(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url and "linkedin" in url:
+                    self.urls.append(url)
+                    name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+                    return {"results": [{"url": "https://www.linkedin.com/in/p", "title": f"{name} - Retired | LinkedIn"}]}
+                if "/search?" in url:
+                    self.urls.append(url)
+                    return {"results": [{"url": "https://news.test/roe", "title": "Jane Roe named President of Example Builders"}]}
+                return super().request(method, url, **kw)
+        http = Retired(pages=SITE)
+        self.assertEqual(teampage.people("Example Builders", http=http, domain="example-builders.test"), [])
+        self.assertFalse([u for u in http.urls if "/search?" in u and "linkedin" not in u])   # no press search spent
+
+    def test_press_tier_comes_after_profile_confirmed_and_before_site(self):
+        class Mixed(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" not in url:
+                    return super().request(method, url, **kw)
+                self.urls.append(url)
+                if "linkedin" in url:
+                    if "Sam" in url:
+                        return {"results": [{"url": "https://www.linkedin.com/in/sam", "title": "Sam Poe - CFO at Example Builders | LinkedIn"}]}
+                    if "Jane" in url:
+                        return {"results": [{"url": "https://www.linkedin.com/in/p", "title": "Jane Q. Roe - Broker | LinkedIn"}]}
+                    return {"results": []}
+                return {"results": [{"url": "https://news.test/roe", "title": "Example Builders President Jane Roe"}]}
+        out = teampage.people("Example Builders", http=Mixed(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, p.extra.get("tier")) for p in out], [("Sam Poe", None), ("Jane Q. Roe", "press"), ("John Doe", "site")])
+
     def test_a_result_showing_no_role_neither_confirms_nor_contradicts(self):
         # "Name - Company | LinkedIn" or a namesake with no role: the page's title goes out as the site tier, the result's
         # link stays out of the linkedin column; a real other role or "Retired" still drops the person

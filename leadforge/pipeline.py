@@ -379,8 +379,10 @@ def _run(profile, out_dir, http, log):
                     row["state"] = f.state
                     row["headcount"] = f.headcount        # Hunter band ("201-500|...") or what the record says ("250 active in plan (2024)")
                     # a site-tier person (no LinkedIn profile, the firm's own page is the evidence: M-PR96) stays marked "site"
-                    # whatever confidence the vetting gave, so nobody takes the row for a LinkedIn-checked lead
-                    row["confidence"] = "site" if p.extra.get("tier") == "site" else p.extra.get("confidence", "check")
+                    # whatever confidence the vetting gave, so nobody takes the row for a LinkedIn-checked lead;
+                    # a press-tier person (the LinkedIn result disagreed; a third-party page names the top title here) is "press"
+                    tier = p.extra.get("tier")
+                    row["confidence"] = tier if tier in ("site", "press") else p.extra.get("confidence", "check")
                     row["vet"] = p.extra.get("vet", "")
                     row["licence"], row["founded"], row["age_source"], row["age_kind"] = f.licence, f.founded, f.age_source, f.age_kind
                     row["owner_source"] = p.extra.get("owner_source", "")
