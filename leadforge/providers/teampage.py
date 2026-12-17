@@ -1,7 +1,10 @@
 """teampage: the firm's own website as a people source. Reads the home page, follows up to MAX_PAGES links that look like
 a team, leadership or about page (on the same site, allowed by its robots.txt), and keeps the names printed next to a
 decision-maker title. Each name is then looked up once on SearXNG for that person's public LinkedIn profile, because the
-lists this feeds are worked on LinkedIn. Standard library only; pages drawn by JavaScript stay unread.
+lists this feeds are worked on LinkedIn. A person whose profile contradicts the page can still go out on a third-party page
+that names them with a top title at this firm (the "press" tier); one with no profile or a role-less one goes out on the
+page alone (the "site" tier). Standard library only; pages drawn by JavaScript stay unread (a headless-browser re-read of
+the M-PR95 board's 70 empty sites found 0 more leaders, 18 Dec 2026).
 
 Costs: page reads are counted as `teampage` units, the profile lookups as `searxng` units (both need caps). Use it last in
 a people chain, for firms where a plain search found nobody: e.g. "people_service": ["searxng", "teampage"].
@@ -20,7 +23,8 @@ CAPABILITIES = ("people",)
 NEEDS_DOMAIN = True                  # the pipeline passes domain= to people()
 ALSO_SPENDS = ("searxng",)           # the profile lookups; check_profile asks for this cap too
 MAX_PAGES = 6
-MAX_PEOPLE = 6                       # profile lookups per firm (free SearXNG units): leadership pages often list 4-9
+MAX_PEOPLE = 12                      # profile lookups per firm (free SearXNG units): most pages list 4-9 leaders, a brokerage
+                                     # can list 11 principals (M-PR95 bench, 18 Dec 2026: 6 -> 12 = +7 right, +1 wrong)
 SKIP_PAGES = re.compile(r"(?:^|[/\-_.])(careers?|jobs?|join|hiring|faqs?|blog|news|press|events?|contact|privacy|terms|login|portal|residents?|apply|pay|search|listings?|floor[-_]?plans?|amenities|gallery|energy|warranty)(?=$|[/\-_.])", re.I)   # not where leaders are listed
 PAGE_WORDS = re.compile(r"(leadership|our[-_ ]?team|the[-_ ]?team|team|executive|management|principals|our[-_ ]?people|"
                         r"people|who[-_ ]?we[-_ ]?are|about[-_ ]?us|about|our[-_ ]?story|company)", re.I)
@@ -42,7 +46,9 @@ NOT_NAME_WORDS = {"our", "team", "the", "about", "leadership", "contact", "us", 
                   "key", "personnel", "principals", "officers", "staff", "sales", "manager", "managers", "leaders",
                   "partners", "directors", "people", "get", "started", "learn", "investors", "portfolio", "community",
                   "communities", "residents", "corporate", "senior", "firm", "office", "offices", "privacy", "policy",
-                  "terms", "cookie", "cookies", "rights", "reserved", "sitemap", "login", "accessibility", "disclaimer"}
+                  "terms", "cookie", "cookies", "rights", "reserved", "sitemap", "login", "accessibility", "disclaimer",
+                  # a card's button ("Email Tim", "Call Jane", "Connect With Sam"): never a name (M-PR95 benchmark)
+                  "email", "e-mail", "call", "message", "connect", "linkedin", "profile", "vcard", "schedule"}
 BIO = re.compile(r"\b(is|was|has|have|joined|serves|served|leads|led|oversees|brings)\b", re.I)    # a sentence, not a title
 ROLE_NOT_TOP = re.compile(r"(\b(vice|svp|evp|avp|assistant|associate|manager|regional|district|director of|head of|"
                           r"product|project|leasing|marketing|sales|intern|staff|representative|advisor|adviser|"
@@ -97,6 +103,7 @@ def read_people(lines):
     out, stacked = [], []
     # a quote's attribution line ("– Jane Roe, President", "— Jane Roe | CEO"): drop the leading dash or quote mark
     lines = [re.sub(r"^[\s\-–—~\"“”'‘’]+(?=[A-Z])", "", ln) for ln in lines]
+    lines = _join_split_names(lines)
     for i, ln in enumerate(lines):
         if not TITLE.search(ln) or len(ln) > 80 or BIO.search(ln):
             continue
@@ -130,6 +137,28 @@ def read_people(lines):
             seen.add(n.lower())
             uniq.append((n, t))
     return uniq
+
+
+def _name_word(ln):
+    """One capitalised word that can be part of a name ("Alan"), never a role or a heading word."""
+    w = ln.strip()
+    return (bool(re.fullmatch(_WORD, w)) and w.lower() not in NOT_NAME_WORDS and not ROLE_WORDS.search(w)
+            and not TITLE.search(w) and not HEADING.search(w))
+
+
+def _join_split_names(lines):
+    """A card that prints the first and the last name on lines of their own ("Alan" / "Abel" / "CEO", M-PR95
+    benchmark) reads as one name line: two one-word name lines are joined when a role line follows them."""
+    out, i = [], 0
+    while i < len(lines):
+        if (i + 2 < len(lines) and _name_word(lines[i]) and _name_word(lines[i + 1]) and _role_line(lines[i + 2])
+                and _is_name(lines[i].strip() + " " + lines[i + 1].strip())):
+            out.append(lines[i].strip() + " " + lines[i + 1].strip())
+            i += 2
+            continue
+        out.append(lines[i])
+        i += 1
+    return out
 
 
 ROLE_WORDS = re.compile(r"\b(officer|director|vice president|vp|evp|svp|avp|manager|head|counsel|chief|partner|principal|"
@@ -409,7 +438,7 @@ NEUTRAL = re.compile(r"(?:Location|Education)\s*:\s*(?:\b(?:St|Ft|Mt)\.\s|[^·\n
                      r"|View\s[^·\n]{0,120}?profile on LinkedIn(?:,[^.·\n]*)?"
                      r"|\b[A-Z][a-z]{2} \d{1,2}, \d{4}\b", re.I)
 _CRED = r"(?:MBA|PMP|CPA|CCIM|SIOR|CPM|PhD|Ph\.D\.|JD|PE|Esq\.?|Jr\.?|Sr\.?|II|III|IV|CFA|CFP)"
-VIEW_LINE = re.compile(r"View\s+(?P<who>[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,4}(?:,\s*" + _CRED + r")*)['’]s\s+profile on "
+VIEW_LINE = re.compile(r"View\s+(?P<who>[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,4}(?:,\s*" + _CRED + r")*)['’]s?\s+profile on "
                        r"LinkedIn(?:,\s+(?:a|the)\s+(?:world['’]s\s+largest\s+)?professional\s+community"
                        r"(?:\s+of\s+[\d.,]+\s*(?:billion|million)?\s*members)?)?\.?$")
 STUFFED = re.compile(r"[|;!…]|\s[-–—]\s|\.\.\.|:\s*$|\b[A-Z][a-z]+(?:\s+[a-z]+)?\s*:", re.I)
@@ -506,12 +535,121 @@ def profile_check(name, firm_name, http=None, budget=None, also=()):
             # the result shows no role at all ("Name - Acme Homes", "Name - --", "Experience: Acme Homes"): it neither
             # confirms nor contradicts the page (M-PR95 benchmark: most such leaders were right)
             return "silent", link, "", text
-        return "contradicted", "", "", ""        # this person's profile shows another role, another firm, or retired
+        return "contradicted", "", "", text      # this person's profile shows another role, another firm, or retired
     # nothing came back and engines failed: nothing was checked. Some engines failing alongside an answer is "none": on
     # our SearXNG brave, google and qwant are listed unresponsive on every query (18 Dec 2026), so that is the normal case
     if not r.get("results") and r.get("unresponsive_engines"):
         return "failed", "", "", ""
     return "none", "", "", ""
+
+
+# A third-party page (news, a press release, a business directory) that says "Name, CEO of Firm" or "Firm CEO Name" in one
+# phrase: the "press" tier's second confirmation for a leader whose LinkedIn result disagrees with the firm's own page.
+# Never LinkedIn (that check already spoke), the firm's own site (not independent) or a social account the firm posts to.
+PRESS_SKIP_HOSTS = ("linkedin.com", "facebook.com", "instagram.com", "twitter.com", "x.com", "youtube.com", "tiktok.com")
+# the top titles without the outer group; "co-founder" is "co_founder" once normalised
+_PRESS_TITLE = TITLE.pattern[len(r"\b("):-len(r")\b")].replace("co-?founder", "co_?founder")
+PRESS_TITLE = rf"(?:{_PRESS_TITLE})(?: (?:and|&) (?:{_PRESS_TITLE}))?"
+PRESS_JOIN = r"(?:(?:is |was |has been )?(?:named |appointed |promoted to )|is |serves as )?(?:the |our |its )?(?:new )?"
+PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|onetime|one time|past|founding|interim|acting|"
+                          r"division|regional)\W*$")
+# An allow-list, not a list of firm words (review on leadforge #22: any firm word missing from such a list got through):
+# right after the firm's name only a break (punctuation, "~") or one of these plain words may stand, so "CEO of Acme
+# Realty", "Acme Texas" or "Acme's Texas division" never confirm Acme Property Management. A legal ending ("Inc.") may follow
+# the full name only. Before "<firm> CEO <name>" only a break or one of PRESS_LEFT may stand ("Pacific Acme CEO" is not Acme).
+PRESS_RIGHT = ("and", "said", "says", "who", "which", "where", "since", "in", "based", "headquartered", "has", "had", "is",
+               "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today")
+PRESS_PRONOUNS = ("she", "he", "they", "we", "it", "her", "his", "mr", "ms", "mrs", "dr")
+PRESS_LEGAL = ("inc", "incorporated", "llc", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc")
+PRESS_LEFT = ("the", "says", "said", "by", "with", "at", "from", "as", "for", "to", "of")
+# a role with an end ("CEO of Acme until 2019", "Acme (2010-19)", "at the time", "stepped down in 2019") is a past role
+PRESS_ENDED = re.compile(r"^ and (?:sons|daughters|brothers|co|company|associates|partners)\b"   # "Acme and Sons": another firm
+                         r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:[a-z_]+ (?:~ )?){0,4}(?:(?:19|20)\d\d|\d\d)\b|\b\d\d (?:~ )?\d\d\b"
+                         r"|^(?: ~)? at the time\b|\b(?:stepped down|step down|retired|retiring|ret|resigned|departed|left the "
+                         r"(?:company|firm)|left in|which (?:she|he|they) left|was succeeded|succeeded by|deceased|died|passed "
+                         r"away|acquired by|(?:was|were) sold|sold to|in the (?:19|20)\d0s|successor|replacement|replaced|predecessor|retirement|will retire|to retire|stepping down|outgoing)\b")
+
+
+def _press_norm(text):
+    """Lower case words; a run of punctuation that breaks a phrase ("|", ",", ".", " - ") is one "~"; an apostrophe-s is
+    " s"; a hyphen inside a word is a space: "Roe | Managing Partner, Acme's" -> "roe ~ managing partner ~ acme s"."""
+    t = re.sub(r"(?<=\w)['’]s\b", " s", html.unescape(text or "").lower())   # "Acme's" -> "acme s"
+    t = re.sub(r"(?<=\w)['’](?=\w)", "", t)                       # "O'Shea" -> "oshea": one word
+    # "co-founder", "Mary-Jane", "Acme–Realty", "Acme/Beta" stay one word ("_"), so no part of one reads as a name or a firm
+    t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[a-z])", "_", t)
+    t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[0-9])", " ", t)         # "2010-19", "mid-2015": a year stays its own word
+    t = re.sub(r"\b((?:[a-z]\.){2,})", lambda m: m.group(1).replace(".", ""), t)   # "L.L.C.", "P.C." -> "llc", "pc"
+    t = re.sub(r"\b([a-z])\.(?=\s)", r"\1", t)                  # a middle initial ("Jane Q. Roe") is no break
+    t = re.sub(r"[.,;:|!?()\[\]{}/·•–—\-\"“”]+", " ~ ", t)
+    t = re.sub(r"[^a-z0-9_&~ ]+", " ", t)
+    return re.sub(r"(?:~\s*)+", "~ ", " ".join(t.split())).strip()
+
+
+def _press_words(firm_name):
+    return [w for w in _press_norm(firm_name).replace("~", " ").split() if w not in FIRM_SUFFIXES]
+
+
+def _press_firm(firm_name):
+    """The firm as it is written in running text: its words up to the last distinctive one ("Acme Property Management" ->
+    "acme"; "Property Bridges Group" -> "property bridges"); a firm named only with filler words keeps its whole name."""
+    words = _press_words(firm_name)
+    keep = [i for i, w in enumerate(words) if w in _distinct(firm_name)]
+    if not keep:
+        return " ".join(words)
+    end = keep[-1] + 1
+    while end < len(words) and words[end].isdigit():     # "Acme 3": the number is part of the name
+        end += 1
+    return " ".join(words[:end])
+
+
+def _press_patterns(nm, firm_name):
+    full, short = " ".join(_press_words(firm_name)), _press_firm(firm_name)
+    left = rf"(?:^|~ |\b(?:{'|'.join(PRESS_LEFT)}) )"
+    out = []
+    for f, legal in ((full, True), (short, short == full)):
+        if not f:
+            continue
+        fr = re.escape(f)
+        words = PRESS_RIGHT + (PRESS_LEGAL if legal else ())
+        # a break may close the full name; after the short name only when the text ends there or a plain word follows
+        # ("Acme. She joined"), never "Acme, Inc.", "Acme - Texas" or "Acme (Texas)": those may be another entity
+        brk = " ~" if legal else rf" ~(?=$| ~| (?:{'|'.join(map(re.escape, PRESS_RIGHT + PRESS_PRONOUNS))})\b)"
+        right = rf"(?=$|{brk}| (?:{'|'.join(map(re.escape, words))})\b)"
+        # "Acme Inc., CEO Jane Roe": a break only after a legal ending, never between the firm and the title (on a list
+        # page that is the next person's entry: "... Acme Property Management, CEO Jane Roe of Beta Homes")
+        tail = rf"(?: (?:~ )?(?:{'|'.join(PRESS_LEGAL)}))?" if legal else ""
+        out += [re.compile(rf"\b{nm}(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?"
+                           rf"(?:the )?{fr}{right}"),
+                re.compile(rf"{left}(?:the )?{fr}{tail}(?: s)? {PRESS_TITLE} {nm}\b")]
+    return out
+
+
+def press_check(name, firm_names, own_hosts=(), http=None, budget=None):
+    """One SearXNG search for a third-party page naming this person with a top title AT this firm, in one phrase -> (url,
+    phrase) or None. Accepted: "<name>[,] [is|named|serves as] [the] <top title>[,] [of|at|for] <firm>" and "<firm>['s]
+    <top title> <name>". Nothing but those joining words stands between them (so "vice president", "regional president"
+    or "former CEO" never match); the firm is written out in full or to its last distinctive word, and is closed on both
+    sides by a break or a plain word (PRESS_RIGHT, PRESS_LEFT), so another firm sharing a word never matches; a role with
+    an end date is past."""
+    parts = [w for w in _press_norm(name).replace("~", " ").split() if len(w) > 1]
+    if len(parts) < 2 or not any(firm_names):
+        return None
+    if budget:
+        budget.spend(searxng.NAME, 1, "press " + name)
+    nm = rf"{re.escape(parts[0])}(?: [a-z]+)? {re.escape(parts[-1])}"
+    pats = [p for x in dict.fromkeys(f for f in firm_names if f) for p in _press_patterns(nm, x)]
+    r = searxng.search(f'"{name}" "{firm_names[0]}"', http) or {}
+    for it in r.get("results", []):
+        url = it.get("url") or ""
+        host = _host(url).lower()
+        if not host or any(host == h or host.endswith("." + h) for h in PRESS_SKIP_HOSTS + tuple(own_hosts)):
+            continue
+        text = _press_norm((it.get("title") or "") + " . " + (it.get("content") or ""))
+        for p in pats:
+            for m in p.finditer(text):
+                if not PRESS_BEFORE.search(text[:m.start()]) and not PRESS_ENDED.search(text[m.end():m.end() + 60]):
+                    return url, text[max(0, m.start() - 40):m.end() + 40]
+    return None
 
 
 def linkedin_for(name, firm_name, http=None, budget=None, also=()):
@@ -578,8 +716,10 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     """Decision-makers named on the firm's own site. Each goes out with a LinkedIn profile when one confirms the top title.
     One the profile search finds no profile for, or only a result showing no role, still goes out, as the "site" tier (M-PR96): the firm's own
     leadership page is the evidence, linkedin is empty and extra["tier"] is "site", after every profile-confirmed person.
-    A profile that contradicts the page (another role, another firm, retired) still drops the person; so does a failed search,
-    and so does a site that moved to a host whose own name could not be read."""
+    A profile that contradicts the page with another role or firm goes out only as the "press" tier: a third-party page names
+    the person with a top title at this firm in one phrase (press_check), after the profile-confirmed people and before the
+    site tier. A profile that says retired or former drops the person; so does a failed search, and so does a site that moved
+    to a host whose own name could not be read."""
     if not domain:
         return []
     http = http or Transport()
@@ -598,7 +738,8 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     # the site tier rests on the page being the firm's own: a site that moved to a host whose own name we could not read
     # may be someone else's, so only a profile-confirmed person goes out from it
     own_site = bool(landed) or not info.get("moved_to")
-    out, site = [], []
+    out, press, site = [], [], []
+    own_hosts = tuple(h for h in {_host("https://" + domain).lower(), (info.get("moved_to") or "").lower()} if h)
     for n, t, _ in found[:MAX_PEOPLE]:
         status, link, role, snippet = profile_check(n, firm_out, http, budget, also=(firm_name,) if landed else ())
         # domain: the host the site lives on now, so the email is looked for (and checked) at the firm's current address
@@ -606,6 +747,16 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
             # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
             out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
                               evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
+        elif status == "contradicted" and own_site and not RETIRED.search(snippet):
+            # the profile disagrees with the page (another role or firm, often an old headline or a namesake): a third-party
+            # page that names this person with the page's top title at this firm, in one phrase, settles it ("press" tier)
+            page_role = role_at_firm(t, firm_out)[0] or role_at_firm(t, firm_name)[0] or t
+            hit = top_role(page_role) and press_check(n, [firm_out] + ([firm_name] if landed else []), own_hosts, http, budget)
+            if hit:
+                press.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=page_role, linkedin="",
+                                    source=NAME, extra={"tier": "press"},
+                                    evidence=(f"{n} - {page_role} - {firm_out} (press: {hit[0]} reads: {hit[1]}; "
+                                              f"team page {where[n]} reads: {t}{moved}; LinkedIn result disagrees)")[:500]))
         elif status in ("none", "silent") and own_site:
             # the title is the page's; a profile that shows no role is kept only as evidence (its link stays out of the
             # linkedin column: it confirms no title, and may be a namesake)
@@ -616,4 +767,4 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
                                    source=NAME, extra={"tier": "site"},
                                    evidence=(f"{n} - {page_role} - {firm_out} (site only: {seen}; "
                                             f"team page {where[n]} reads: {t}{moved})" + (f" | {snippet}" if snippet else ""))[:500]))
-    return out + site
+    return out + press + site
