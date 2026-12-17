@@ -305,7 +305,21 @@ class TeamPage(unittest.TestCase):
                             ("Jane Roe is the CFO at Acme Property Management based in Austin", True),
                             ("Acme Property Management CEO Jane Roe", True),
                             ("Acme's CEO Jane Roe", True),
-                            ("Jane Roe is president at Acme. The company", True)):
+                            ("Jane Roe is president at Acme. The company", True),
+                            # second review on #22: the firm is closed by a break or a plain word, on both sides
+                            ("Jane Roe, CEO of Acme Associates", False), ("Jane Roe, CEO of Acme Asset Management", False),
+                            ("Jane Roe, CEO of Acme Equities", False), ("Jane Roe, CEO of Acme Rentals", False),
+                            ("Jane Roe, CEO of Acme Multifamily", False), ("Jane Roe, CEO of Acme Contracting", False),
+                            ("Jane Roe, CEO of Acme Land Co", False), ("Jane Roe, CEO of Acme Texas", False),
+                            ("Jane Roe, CEO of Acme North America", False), ("Jane Roe, owner of Acme Cooling", False),
+                            ("Jane Roe, owner of Acme Apartment Homes", False), ("Pacific Acme CEO Jane Roe said", False),
+                            ("Blue Acme President Jane Roe", False), ("Acme Realty CEO Jane Roe", False),
+                            ("Jane Roe, one-time CEO of Acme", False), ("Jane Roe, the founding CEO of Acme", False),
+                            ("Jane Roe, CEO of Acme until 2019", False), ("Jane Roe, CEO of Acme (2010-2019)", False),
+                            ("Jane Roe, who was CEO of Acme until she retired", False),
+                            ("Jane Roe, CEO of Acme. She joined in 2010", True),
+                            ("Jane Roe, CEO of Acme Property Management Inc.", True),
+                            ("Acme CEO Jane Roe said", True), ("Jane Q. Roe | President, Acme Property Management", True)):
             class OnePage(Fake):
                 def request(self, method, url, **kw):
                     return {"results": [{"url": "https://news.test/a", "title": title_, "content": ""}]}

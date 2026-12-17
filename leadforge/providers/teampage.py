@@ -547,31 +547,37 @@ def profile_check(name, firm_name, http=None, budget=None, also=()):
 # phrase: the "press" tier's second confirmation for a leader whose LinkedIn result disagrees with the firm's own page.
 # Never LinkedIn (that check already spoke), the firm's own site (not independent) or a social account the firm posts to.
 PRESS_SKIP_HOSTS = ("linkedin.com", "facebook.com", "instagram.com", "twitter.com", "x.com", "youtube.com", "tiktok.com")
-# the top titles without the outer group; "co-founder" is "co founder" once punctuation is a space
+# the top titles without the outer group; "co-founder" is "co founder" once a hyphen is a space
 _PRESS_TITLE = TITLE.pattern[len(r"\b("):-len(r")\b")].replace("co-?founder", "co ?founder")
 PRESS_TITLE = rf"(?:{_PRESS_TITLE})(?: (?:and|&) (?:{_PRESS_TITLE}))?"
 PRESS_JOIN = r"(?:(?:is |was |has been )?(?:named |appointed |promoted to )|is |serves as )?(?:the |our |its )?(?:new )?"
-PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|onetime|one time|past|interim|acting|division|"
-                          r"regional)\W*$")
-# what may not follow the firm's name: another firm word ("CEO of Acme Realty" is not Acme Property Management) or a
-# possessive ("President of Acme's Texas division")
-# (a legal ending, "Acme Inc.", is still this firm's name)
-PRESS_FIRM_WORDS = (GENERIC_FIRM_WORDS - FIRM_SUFFIXES - {"a", "and", "of", "ltd", "lp"}) | ({
-    "realty", "realtors", "homes", "home", "capital", "foundation", "ventures", "investments", "investment", "builders",
-    "building", "development", "developers", "construction", "residential", "communities", "community", "living",
-    "advisors", "advisers", "fund", "funds", "trust", "bank", "financial", "international", "global", "usa", "america",
-    "brands", "industries", "enterprises", "solutions", "systems", "technologies", "labs", "media", "health", "energy",
-    "mechanical", "plumbing", "heating", "air", "hvac", "electric", "roofing", "commercial", "apartments", "hospitality",
-    "hotels", "resorts", "insurance", "mortgage", "lending", "title", "law", "legal", "s"})
+PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|onetime|one time|past|founding|interim|acting|"
+                          r"division|regional)\W*$")
+# An allow-list, not a list of firm words (review on leadforge #22: any firm word missing from such a list got through):
+# right after the firm's name only a break (punctuation, "~") or one of these plain words may stand, so "CEO of Acme
+# Realty", "Acme Texas" or "Acme's Texas division" never confirm Acme Property Management. A legal ending ("Inc.") may follow
+# the full name only. Before "<firm> CEO <name>" only a break or one of PRESS_LEFT may stand ("Pacific Acme CEO" is not Acme).
+PRESS_RIGHT = ("and", "said", "says", "who", "which", "where", "since", "in", "based", "headquartered", "has", "had", "is",
+               "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today")
+PRESS_LEGAL = ("inc", "incorporated", "llc", "l l c", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc")
+PRESS_LEFT = ("the", "and", "says", "said", "by", "with", "at", "from", "as", "for", "to", "new", "of")
+# a role with an end ("CEO of Acme until 2019", "Acme (2010-2019)") is a past role
+PRESS_ENDED = re.compile(r"^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |~ )?(?:19|20)\d\d\b")
 
 
 def _press_norm(text):
-    """Lower case, every run of punctuation one space: "Roe | Managing Partner, Acme Bridges Group" -> words."""
-    return " ".join(re.sub(r"[^a-z0-9&]+", " ", html.unescape(text or "").lower().replace("’s", " s").replace("'s", " s")).split())
+    """Lower case words; a run of punctuation that breaks a phrase ("|", ",", ".", " - ") is one "~"; an apostrophe-s is
+    " s"; a hyphen inside a word is a space: "Roe | Managing Partner, Acme's" -> "roe ~ managing partner ~ acme s"."""
+    t = html.unescape(text or "").lower().replace("’s", " s").replace("'s", " s")
+    t = re.sub(r"(?<=\w)-(?=\w)", " ", t)
+    t = re.sub(r"\b([a-z])\.(?=\s)", r"\1", t)                  # a middle initial ("Jane Q. Roe") is no break
+    t = re.sub(r"[.,;:|!?()\[\]{}/·•–—\-\"“”]+", " ~ ", t)
+    t = re.sub(r"[^a-z0-9&~ ]+", " ", t)
+    return re.sub(r"(?:~\s*)+", "~ ", " ".join(t.split())).strip()
 
 
 def _press_words(firm_name):
-    return [w for w in _press_norm(firm_name).split() if w not in FIRM_SUFFIXES]
+    return [w for w in _press_norm(firm_name).replace("~", " ").split() if w not in FIRM_SUFFIXES]
 
 
 def _press_firm(firm_name):
@@ -587,26 +593,35 @@ def _press_firm(firm_name):
     return " ".join(words[:end])
 
 
+def _press_patterns(nm, firm_name):
+    full, short = " ".join(_press_words(firm_name)), _press_firm(firm_name)
+    left = rf"(?:^|~ |\b(?:{'|'.join(PRESS_LEFT)}) )"
+    out = []
+    for f, legal in ((full, True), (short, short == full)):
+        if not f:
+            continue
+        fr = re.escape(f)
+        words = PRESS_RIGHT + (PRESS_LEGAL if legal else ())
+        right = rf"(?=$| ~| (?:{'|'.join(map(re.escape, words))})\b)"
+        out += [re.compile(rf"\b{nm}(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?(?:the )?{fr}{right}"),
+                re.compile(rf"{left}(?:the )?{fr}(?: s)? {PRESS_TITLE} {nm}\b")]
+    return out
+
+
 def press_check(name, firm_names, own_hosts=(), http=None, budget=None):
     """One SearXNG search for a third-party page naming this person with a top title AT this firm, in one phrase -> (url,
-    phrase) or None. Accepted: "<name> [is|was named|serves as] [the] <top title> [of|at|for] <firm>" and "<firm>['s] <top
-    title> <name>", where nothing but those joining words stands between them (so "vice president", "regional president"
-    or "former CEO" never match) and the firm is written out to its last distinctive word or in full. What follows the firm
-    may not be another firm word or a possessive ("CEO of Acme Realty", "President of Acme's Texas division")."""
-    parts = [w for w in _press_norm(name).split() if len(w) > 1]
-    firms = [f for x in firm_names if x for f in (" ".join(_press_words(x)), _press_firm(x)) if f]
-    firms = sorted(set(firms), key=len, reverse=True)               # the full name first, so "Acme Homes Group" is not cut
-    if len(parts) < 2 or not firms:
+    phrase) or None. Accepted: "<name>[,] [is|named|serves as] [the] <top title>[,] [of|at|for] <firm>" and "<firm>['s]
+    <top title> <name>". Nothing but those joining words stands between them (so "vice president", "regional president"
+    or "former CEO" never match); the firm is written out in full or to its last distinctive word, and is closed on both
+    sides by a break or a plain word (PRESS_RIGHT, PRESS_LEFT), so another firm sharing a word never matches; a role with
+    an end date is past."""
+    parts = [w for w in _press_norm(name).replace("~", " ").split() if len(w) > 1]
+    if len(parts) < 2 or not any(firm_names):
         return None
     if budget:
         budget.spend(searxng.NAME, 1, "press " + name)
     nm = rf"{re.escape(parts[0])}(?: [a-z]+)? {re.escape(parts[-1])}"
-    pats = []
-    for f in firms:
-        fr = re.escape(f)
-        end = rf"\b(?! (?:{'|'.join(sorted(map(re.escape, PRESS_FIRM_WORDS)))})\b)"   # nothing firm-like after the firm
-        pats += [re.compile(rf"\b{nm} {PRESS_JOIN}{PRESS_TITLE} (?:of |at |for |with )?(?:the )?{fr}{end}"),
-                 re.compile(rf"\b{fr} (?:s )?{PRESS_TITLE} {nm}\b")]
+    pats = [p for x in dict.fromkeys(f for f in firm_names if f) for p in _press_patterns(nm, x)]
     r = searxng.search(f'"{name}" "{firm_names[0]}"', http) or {}
     for it in r.get("results", []):
         url = it.get("url") or ""
@@ -616,7 +631,7 @@ def press_check(name, firm_names, own_hosts=(), http=None, budget=None):
         text = _press_norm((it.get("title") or "") + " . " + (it.get("content") or ""))
         for p in pats:
             for m in p.finditer(text):
-                if not PRESS_BEFORE.search(text[:m.start()]):
+                if not PRESS_BEFORE.search(text[:m.start()]) and not PRESS_ENDED.search(text[m.end():m.end() + 60]):
                     return url, text[max(0, m.start() - 40):m.end() + 40]
     return None
 
