@@ -420,7 +420,9 @@ def _neutral(part):
     p = part.strip()
     if p.lower().startswith("view"):                          # LinkedIn's fixed line, with only a name in it
         m = VIEW_LINE.match(p)
-        return bool(m) and not (ROLE_WORD.search(m["who"]) or TITLE.search(m["who"]) or RETIRED.search(m["who"]))
+        return bool(m) and not (ROLE_WORD.search(m["who"]) or TITLE.search(m["who"]) or RETIRED.search(m["who"]) or
+                                set(re.findall(r"[a-z0-9]+", m["who"].lower())) & (LEGAL_WORDS - {"l", "c"}))
+    p = re.sub(r"(?i)\bdistrict of columbia\b", "DC", p)   # a place, though "district" and "of" are role-ish words
     if ROLE_WORD.search(p) or TITLE.search(p) or ROLE_NOT_TOP.search(p) or RETIRED.search(p) or "@" in p:
         return False
     label, _, value = p.partition(":")
@@ -435,7 +437,8 @@ def _neutral(part):
         return not re.search(r"\b(?:at|of)\b", value, re.I)
     # Education: "University of Texas at Austin" is a school's name; "at"/"of" after a comma, or a verb, is not
     return not (re.search(r",[^,]*\b(?:at|of)\b", value, re.I) or
-                re.search(r"\b(?:works?|working|worked|employed|joined|joining|now|currently|serves?|serving)\b", value, re.I))
+                re.search(r"\b(?:works?|working|worked|employed|joined|joining|now|currently|serves?|serving|owns?|runs?|"
+                          r"running|founded|started|leads?|leading)\b", value, re.I))
 
 
 def _shows_no_role(title, content, firms):
