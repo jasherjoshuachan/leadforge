@@ -128,7 +128,11 @@ class Reach(unittest.TestCase):
         self.assertEqual(sn("<title>Oak Partners</title>", "www.oak.co.uk"), "Oak Partners")
         self.assertEqual(sn("<title>RangeWater</title>", "liverangewater.com"), "RangeWater")
         self.assertEqual(sn("<title>The Founders Group</title>", "www.thefoundersgroup.com"), "The Founders Group")
-        self.assertEqual(sn("<title>Acme Homes</title>", "notacme.com"), "Acme Homes")          # 4+ letters may sit inside
+        self.assertEqual(sn("<title>Acme Homes</title>", "notacme.com"), "")                    # "not" is no filler word
+        self.assertEqual(sn("<title>Park Homes</title>", "parkinglots.com"), "")                # opening a part is not enough
+        self.assertEqual(sn("<title>Park Homes</title>", "parkhomes.com"), "Park Homes")
+        self.assertEqual(sn("<title>Living Homes</title>", "living-homes.com"), "Living Homes")
+        self.assertEqual(sn("<title>Living Homes</title>", "living-homes-for-sale.com"), "")
         self.assertEqual(sn("<title>Living Homes</title>", "livinghomes.com"), "Living Homes")  # filler-only: the whole name
         self.assertEqual(sn("<title>Living Homes</title>", "livinghomesforsale.com"), "")
         self.assertEqual(sn("<title>Living Homes</title>", "com"), "")

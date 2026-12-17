@@ -192,21 +192,21 @@ def _splits_into(token, vocab, distinct):
 
 
 def _in_host(name, host):
-    """True when the host carries the name: a distinctive word is a whole host part (oak-hill.com), a word of 4+ letters
-    opens or closes one (liverangewater.com, notacme.com), or a part cuts fully into the name's words and filler
-    (thefoundersgroup.com). Never a short word buried inside another ("New Beginnings" is not newtownhomes.com, "Oak Hill"
-    is not soakhills.com). A name made only of filler words ("Living Homes") counts when the whole name, run together, is a
-    host part (livinghomes.com)."""
+    """True when the host carries the name: a distinctive word is a whole host part (oak-hill.com), or a part cuts fully,
+    end to end, into the name's words and filler (thefoundersgroup.com = the + founders + group, liverangewater.com =
+    live + rangewater). A word that only opens or sits inside a part never counts: "New Beginnings" is not newtownhomes.com,
+    "Oak Hill" is not soakhills.com, "Park Homes" is not parkinglots.com. A name made only of filler words ("Living Homes")
+    counts when the whole name, run together, is the host's name (livinghomes.com, living-homes.com)."""
     tokens = _host_tokens(host)
     if not tokens:
         return False
     words = _distinct(name)
     if not words:
         whole = _compact_name(name)
-        return len(whole) >= 4 and whole in tokens
+        return len(whole) >= 4 and (whole in tokens or whole == "".join(tokens))
     vocab = set(re.findall(r"[a-z0-9]+", name.lower())) | GENERIC_FIRM_WORDS | STOP_WORDS | HOST_AFFIXES
     for t in tokens:
-        if t in words or any(len(w) >= 4 and (t.startswith(w) or t.endswith(w)) for w in words) or _splits_into(t, vocab, words):
+        if t in words or _splits_into(t, vocab, words):
             return True
     return False
 
