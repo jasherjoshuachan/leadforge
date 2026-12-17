@@ -564,10 +564,10 @@ PRESS_LEGAL = ("inc", "incorporated", "llc", "corp", "corporation", "co", "compa
 PRESS_LEFT = ("the", "says", "said", "by", "with", "at", "from", "as", "for", "to", "of")
 # a role with an end ("CEO of Acme until 2019", "Acme (2010-19)", "at the time", "stepped down in 2019") is a past role
 PRESS_ENDED = re.compile(r"^ and (?:sons|daughters|brothers|co|company|associates|partners)\b"   # "Acme and Sons": another firm
-                         r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |until |till |~ )?(?:[a-z]+ )?(?:(?:19|20)\d\d|\d\d)\b"
+                         r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:[a-z_]+ (?:~ )?){0,4}(?:(?:19|20)\d\d|\d\d)\b|\b\d\d (?:~ )?\d\d\b"
                          r"|^(?: ~)? at the time\b|\b(?:stepped down|step down|retired|retiring|ret|resigned|departed|left the "
                          r"(?:company|firm)|left in|which (?:she|he|they) left|was succeeded|succeeded by|deceased|died|passed "
-                         r"away|acquired by|(?:was|were) sold|sold to|in the (?:19|20)\d0s|successor|replacement|replaced|predecessor)\b")
+                         r"away|acquired by|(?:was|were) sold|sold to|in the (?:19|20)\d0s|successor|replacement|replaced|predecessor|retirement|will retire|to retire|stepping down|outgoing)\b")
 
 
 def _press_norm(text):
@@ -576,8 +576,8 @@ def _press_norm(text):
     t = re.sub(r"(?<=\w)['’]s\b", " s", html.unescape(text or "").lower())   # "Acme's" -> "acme s"
     t = re.sub(r"(?<=\w)['’](?=\w)", "", t)                       # "O'Shea" -> "oshea": one word
     # "co-founder", "Mary-Jane", "Acme–Realty", "Acme/Beta" stay one word ("_"), so no part of one reads as a name or a firm
-    t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[a-z])|(?<=[a-z])[-–—/](?=[0-9])", "_", t)
-    t = re.sub(r"(?<=[0-9])[-–—/](?=[0-9])", " ", t)            # "2010-19" is a range of years, two words
+    t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[a-z])", "_", t)
+    t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[0-9])", " ", t)         # "2010-19", "mid-2015": a year stays its own word
     t = re.sub(r"\b((?:[a-z]\.){2,})", lambda m: m.group(1).replace(".", ""), t)   # "L.L.C.", "P.C." -> "llc", "pc"
     t = re.sub(r"\b([a-z])\.(?=\s)", r"\1", t)                  # a middle initial ("Jane Q. Roe") is no break
     t = re.sub(r"[.,;:|!?()\[\]{}/·•–—\-\"“”]+", " ~ ", t)
@@ -617,7 +617,7 @@ def _press_patterns(nm, firm_name):
         right = rf"(?=$|{brk}| (?:{'|'.join(map(re.escape, words))})\b)"
         # "Acme Inc., CEO Jane Roe": a break only after a legal ending, never between the firm and the title (on a list
         # page that is the next person's entry: "... Acme Property Management, CEO Jane Roe of Beta Homes")
-        tail = rf"(?: (?:~ )?(?:{'|'.join(PRESS_LEGAL)})(?: ~)?)?" if legal else ""
+        tail = rf"(?: (?:~ )?(?:{'|'.join(PRESS_LEGAL)}))?" if legal else ""
         out += [re.compile(rf"\b{nm}(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?"
                            rf"(?:the )?{fr}{right}"),
                 re.compile(rf"{left}(?:the )?{fr}{tail}(?: s)? {PRESS_TITLE} {nm}\b")]

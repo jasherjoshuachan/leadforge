@@ -337,7 +337,7 @@ class TeamPage(unittest.TestCase):
                             ("Jane Roe, CEO of Acme. She joined in 2010", True), ("Jane Roe, CEO of Acme, which she left in 2019", False),
                             ("Jane Roe (ret.), CEO of Acme", False), ("Jane Roe, CEO of Acme (deceased)", False),
                             ("Jane Roe, CEO of Acme, which was sold in 2019", False), ("Jane Roe, CEO of Acme in the 1990s", False),
-                            ("Acme Property Management, Inc. CEO Jane Roe", True),
+                            ("Acme Property Management Inc CEO Jane Roe", True),
                             # fifth review on #22: a list page's next entry, a month-dated past role, a successor
                             ("Tom Smith of Acme Property Management, CEO Jane Roe of Beta Homes", False),
                             ("Tom Smith, Acme Property Management, CEO Jane Roe, Beta Homes", False),
@@ -346,7 +346,19 @@ class TeamPage(unittest.TestCase):
                             ("Jane Roe, CEO of Acme from Jan 2010 - Dec 2015", False),
                             ("Acme CEO Jane Roe's successor, John Doe", False), ("Jane Roe Sr., founder of Acme", False),
                             ("Jane Roe, CEO of Acme Property Management, Jan 2010 - Dec 2015", False),
-                            ("Jane Roe, CEO of Acme Property Management since 2010", True)):
+                            ("Jane Roe, CEO of Acme Property Management since 2010", True),
+                            # sixth review on #22: a list page after a legal ending, dotted months, announced departures
+                            ("Tom Smith of Acme Property Management LLC, CEO Jane Roe of Beta Homes", False),
+                            ("Tom Smith, Acme Property Management, Inc.; CEO Jane Roe, Beta Homes", False),
+                            ("Panel: Acme Property Management Inc. | CEO Jane Roe, Beta Homes", False),
+                            ("Jane Roe, CEO of Acme Property Management, Jan. 2010 - Dec. 2015", False),
+                            ("Jane Roe, CEO of Acme Property Management (Jan. 2010 \u2013 Dec. 2015)", False),
+                            ("Jane Roe, CEO of Acme Property Management, 2010 - Sept. 2015", False),
+                            ("Jane Roe, CEO of Acme Property Management, 2010 to mid-2015", False),
+                            ("Jane Roe, CEO of Acme Property Management, 2010 to the end of 2015", False),
+                            ("Jane Roe, CEO of Acme Property Management, '10-'15", False),
+                            ("Jane Roe, CEO of Acme Property Management, announced her retirement", False),
+                            ("Jane Roe, CEO of Acme Property Management, will retire in June", False)):
             class OnePage(Fake):
                 def request(self, method, url, **kw):
                     return {"results": [{"url": "https://news.test/a", "title": title_, "content": ""}]}
