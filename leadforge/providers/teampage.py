@@ -558,16 +558,16 @@ PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|o
 # Realty", "Acme Texas" or "Acme's Texas division" never confirm Acme Property Management. A legal ending ("Inc.") may follow
 # the full name only. Before "<firm> CEO <name>" only a break or one of PRESS_LEFT may stand ("Pacific Acme CEO" is not Acme).
 PRESS_RIGHT = ("and", "said", "says", "who", "which", "where", "since", "in", "based", "headquartered", "has", "had", "is",
-               "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today", "from")
+               "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today")
 PRESS_PRONOUNS = ("she", "he", "they", "we", "it", "her", "his", "mr", "ms", "mrs", "dr")
 PRESS_LEGAL = ("inc", "incorporated", "llc", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc")
 PRESS_LEFT = ("the", "says", "said", "by", "with", "at", "from", "as", "for", "to", "of")
 # a role with an end ("CEO of Acme until 2019", "Acme (2010-19)", "at the time", "stepped down in 2019") is a past role
 PRESS_ENDED = re.compile(r"^ and (?:sons|daughters|brothers|co|company|associates|partners)\b"   # "Acme and Sons": another firm
-                         r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |~ )?(?:(?:19|20)\d\d|\d\d)\b"
+                         r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |until |till |~ )?(?:[a-z]+ )?(?:(?:19|20)\d\d|\d\d)\b"
                          r"|^(?: ~)? at the time\b|\b(?:stepped down|step down|retired|retiring|ret|resigned|departed|left the "
                          r"(?:company|firm)|left in|which (?:she|he|they) left|was succeeded|succeeded by|deceased|died|passed "
-                         r"away|acquired by|(?:was|were) sold|sold to|in the (?:19|20)\d0s)\b")
+                         r"away|acquired by|(?:was|were) sold|sold to|in the (?:19|20)\d0s|successor|replacement|replaced|predecessor)\b")
 
 
 def _press_norm(text):
@@ -615,8 +615,10 @@ def _press_patterns(nm, firm_name):
         # ("Acme. She joined"), never "Acme, Inc.", "Acme - Texas" or "Acme (Texas)": those may be another entity
         brk = " ~" if legal else rf" ~(?=$| ~| (?:{'|'.join(map(re.escape, PRESS_RIGHT + PRESS_PRONOUNS))})\b)"
         right = rf"(?=$|{brk}| (?:{'|'.join(map(re.escape, words))})\b)"
-        tail = rf"(?: (?:~ )?(?:{'|'.join(PRESS_LEGAL)}))?(?: ~)?" if legal else ""   # "Acme Inc., CEO Jane Roe"
-        out += [re.compile(rf"\b{nm}(?: (?:jr|sr|ii|iii|iv))?(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?"
+        # "Acme Inc., CEO Jane Roe": a break only after a legal ending, never between the firm and the title (on a list
+        # page that is the next person's entry: "... Acme Property Management, CEO Jane Roe of Beta Homes")
+        tail = rf"(?: (?:~ )?(?:{'|'.join(PRESS_LEGAL)})(?: ~)?)?" if legal else ""
+        out += [re.compile(rf"\b{nm}(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?"
                            rf"(?:the )?{fr}{right}"),
                 re.compile(rf"{left}(?:the )?{fr}{tail}(?: s)? {PRESS_TITLE} {nm}\b")]
     return out
