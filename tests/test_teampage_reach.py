@@ -146,6 +146,16 @@ class Reach(unittest.TestCase):
         self.assertEqual(raf("President at Home Builders Association", "Living Homes LLC"), ("President", False))
         self.assertEqual(raf("President at Back to Basics Inc", "Welcome To Our Story Group"), ("President", False))
 
+    def test_a_page_title_naming_another_organisation_costs_no_lookup(self):
+        team = '<div><h3>Jane Roe</h3><p>Managing Director, Trinity Capital</p></div><div><h3>Ann Bee</h3><p>Chief Executive Officer</p></div>'
+        s = Site({"https://acme.test/": '<a href="/our-team">Team</a>', "https://acme.test/our-team": team},
+                 moved={"https://acme.test": "https://acme.test/"},
+                 profiles={"Ann Bee": ("https://www.linkedin.com/in/annbee", "Ann Bee - CEO - Acme Commercial | LinkedIn"),
+                           "Jane Roe": ("https://www.linkedin.com/in/janeroe", "Jane Roe - Managing Director - Acme Commercial | LinkedIn")})
+        out = teampage.people("Acme Commercial", http=s, domain="acme.test")
+        self.assertEqual([p.name for p in out], ["Ann Bee"])
+        self.assertFalse([u for u in s.urls if "/search?" in u and "Jane" in u])
+
     def test_a_moved_firms_people_carry_the_landed_domain(self):
         home = '<meta property="og:site_name" content="The Founders Group"><a href="/our-team">Team</a>'
         s = Site({"https://founders.test/": home, "https://founders.test/our-team": TEAM},

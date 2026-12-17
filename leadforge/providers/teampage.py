@@ -20,13 +20,14 @@ CAPABILITIES = ("people",)
 NEEDS_DOMAIN = True                  # the pipeline passes domain= to people()
 ALSO_SPENDS = ("searxng",)           # the profile lookups; check_profile asks for this cap too
 MAX_PAGES = 6
-MAX_PEOPLE = 3
+MAX_PEOPLE = 6                       # profile lookups per firm (free SearXNG units): leadership pages often list 4-9
 SKIP_PAGES = re.compile(r"(?:^|[/\-_.])(careers?|jobs?|join|hiring|faqs?|blog|news|press|events?|contact|privacy|terms|login|portal|residents?|apply|pay|search|listings?|floor[-_]?plans?|amenities|gallery|energy|warranty)(?=$|[/\-_.])", re.I)   # not where leaders are listed
 PAGE_WORDS = re.compile(r"(leadership|our[-_ ]?team|the[-_ ]?team|team|executive|management|principals|our[-_ ]?people|"
                         r"people|who[-_ ]?we[-_ ]?are|about[-_ ]?us|about|our[-_ ]?story|company)", re.I)
 TITLE = re.compile(r"\b(chief executive officer|ceo|president|founder|co-?founder|owner|principal|managing partner|"
                    r"managing director|chairman|chairwoman|chair|chief operating officer|coo|chief financial officer|cfo)\b", re.I)
 NOT_TOP = re.compile(r"\b(vice|vp|assistant|associate|regional|district|area|division|branch|property manager|"
+                     r"senior managing director|executive managing director|owner (?:amenities|login|portal|resources)|login|portal|"
                      r"community manager|leasing|marketing|sales|human resources|hr)\b", re.I)
 _WORD = r"[A-Z](?:[a-z]|['’][A-Z])[a-zA-Z'’\-]*"      # Abel, McKay, O'Neil; not an all-caps credential
 NAME_RE = re.compile(r"^(?:(?i:dr|mr|mrs|ms)\.?\s+)?(" + _WORD + r"(?:\s+[A-Z]\.?)?(?:\s+" + _WORD + r"){1,2})"
@@ -40,7 +41,8 @@ NOT_NAME_WORDS = {"our", "team", "the", "about", "leadership", "contact", "us", 
                   "director", "read", "more", "view", "bio", "home", "news", "careers", "real", "estate", "llc", "inc",
                   "key", "personnel", "principals", "officers", "staff", "sales", "manager", "managers", "leaders",
                   "partners", "directors", "people", "get", "started", "learn", "investors", "portfolio", "community",
-                  "communities", "residents", "corporate", "senior", "firm", "office", "offices"}
+                  "communities", "residents", "corporate", "senior", "firm", "office", "offices", "privacy", "policy",
+                  "terms", "cookie", "cookies", "rights", "reserved", "sitemap", "login", "accessibility", "disclaimer"}
 BIO = re.compile(r"\b(is|was|has|have|joined|serves|served|leads|led|oversees|brings)\b", re.I)    # a sentence, not a title
 ROLE_NOT_TOP = re.compile(r"(\b(vice|svp|evp|avp|assistant|associate|manager|regional|district|director of|head of|"
                           r"product|project|leasing|marketing|sales|intern|staff|representative|advisor|adviser|"
@@ -115,7 +117,7 @@ def read_people(lines):
             k = i                                   # a title split over two lines ("President &" / "Chief Operating Officer")
             title = lines[i].strip()
             if step == -1:
-                while k + 1 < len(lines) and _role_line(lines[k + 1]) and title.endswith(("&", "and", ",", "/")):
+                while k + 1 < len(lines) and _role_line(lines[k + 1]) and TITLE_JOIN.search(title):
                     k += 1; title += " " + lines[k].strip()
             out.append((i, _is_name(lines[j]), title))
     for i, j, title in _split_titles(lines, step):
@@ -136,9 +138,17 @@ ROLE_WORDS = re.compile(r"\b(officer|director|vice president|vp|evp|svp|avp|mana
                         r"administrator|accountant|engineer|specialist|supervisor|lead)\b", re.I)
 
 
+HEADING = re.compile(r"\b(team|leadership|board|our|meet|executives|officers|directors|partners|principals|staff|people|"
+                     r"management team|who we are)\b", re.I)
+TITLE_JOIN = re.compile(r"(?:&|\band|,|/)\s*$", re.I)       # a title line that goes on on the next line
+
+
 def _role_line(ln):
-    """A line that reads as a job title (any level), so a card run can be followed past a vice president or a manager."""
-    return len(ln) <= 80 and bool(ROLE_WORDS.search(ln)) and not BIO.search(ln) and not _is_name(ln)
+    """A line that reads as a job title (any level), so a card run can be followed past a vice president or a manager. A
+    heading ("Executive Team", "Board of Directors") is not one unless it holds a top title ("Chairman of the Board")."""
+    if len(ln) > 80 or not ROLE_WORDS.search(ln) or BIO.search(ln) or _is_name(ln):
+        return False
+    return bool(TITLE.search(ln)) or not HEADING.search(ln)
 
 
 def _layout(lines, inline, stacked):
@@ -172,7 +182,7 @@ def _split_titles(lines, step):
     if step != -1:
         return out
     for i in range(1, len(lines) - 1):
-        if _is_name(lines[i - 1]) and _role_line(lines[i]) and not TITLE.search(lines[i]) and lines[i].rstrip().endswith(("&", "and", ",", "/")):
+        if _is_name(lines[i - 1]) and _role_line(lines[i]) and not TITLE.search(lines[i]) and TITLE_JOIN.search(lines[i]):
             joined = lines[i].strip() + " " + lines[i + 1].strip()
             if _role_line(lines[i + 1]) and TITLE.search(joined):
                 out.append((i, i - 1, joined))
@@ -337,14 +347,28 @@ def _compact_name(x):
     return "".join(w for w in re.findall(r"[a-z0-9]+", (x or "").lower()) if w not in FIRM_SUFFIXES)
 
 
+def _acronym_of(org, firm_name):
+    """"PSI Inc." for Plumbing Services (Inc.): an all-capitals word made of the firm's initials, a legal ending's letter allowed."""
+    initials = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", firm_name or "") if w.lower() not in FIRM_SUFFIXES).upper()
+    if len(initials) < 2:
+        return False
+    return any(re.fullmatch(r"[A-Z]{2,6}", w) and w in (initials, initials + "I", initials + "C", initials + "LLC", initials + "CO")
+               for w in re.findall(r"[A-Za-z]+", org or ""))
+
+
 def same_firm_name(org, firm_name):
     """Does the organisation in a role name this firm? By a shared distinctive word; for a firm whose name is only filler
     words ("Living Homes LLC"), by the whole name (legal suffixes aside), since a single filler word proves nothing."""
     mine = _distinct(firm_name)
+    if _acronym_of(org, firm_name):
+        return True
     if mine:
         return bool(_distinct(org) & mine)
     whole = _compact_name(firm_name)
     return bool(whole) and _compact_name(org) == whole
+
+
+SECOND_ROLE = re.compile(r"(shareholder|stockholder|board member|member|co-?owner|investor|trustee|director)s?\b", re.I)
 
 
 def role_at_firm(role, firm_name):
@@ -352,7 +376,7 @@ def role_at_firm(role, firm_name):
     X shares a distinctive word with the firm: a team page also lists people whose own role is at another company."""
     m = (re.match(r"^(.*?)(?:\s+(?:at|@)\s+|,\s+(?=[A-Z0-9]))(.+)$", role)
          or re.match(r"^(.*?\b(?:ceo|president|founder|owner|principal|chairman|chair|partner|coo|cfo))\s+of\s+(.+)$", role, re.I))
-    if not m or not TITLE.search(m.group(1)) or TITLE.search(m.group(2)) and not re.search(r"\s(?:at|@)\s", role):
+    if not m or not TITLE.search(m.group(1)) or (TITLE.search(m.group(2)) or SECOND_ROLE.match(m.group(2))) and not re.search(r"\s(?:at|@)\s", role):
         return role, True                    # no organisation in it ("CEO, President" is two titles, not a company)
     return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
@@ -447,6 +471,9 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     firm_out = landed or firm_name
     moved = f"; site moved from {domain} to {info['moved_to']}" if info.get("moved_to") else ""
     where = {n: u for n, _, u in found}
+    # a page title that names another organisation ("Managing Director, Trinity Capital" on an advisors page) is someone
+    # else's role: skipped before a lookup is spent on it (M-PR95 benchmark: 5 of the site reader's 16 wrong people)
+    found = [x for x in found if role_at_firm(x[1], firm_out)[1] or role_at_firm(x[1], firm_name)[1]]
     out = []
     for n, t, _ in found[:MAX_PEOPLE]:
         link, role, snippet = linkedin_for(n, firm_out, http, budget, also=(firm_name,) if landed else ())

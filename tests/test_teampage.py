@@ -91,6 +91,27 @@ class TeamPage(unittest.TestCase):
                  "Dee Dunn", "Chief Financial Officer", "Eve Ely", "Director of Finance"]
         self.assertEqual(teampage.read_people(lines), [("Alan Abel", "President"), ("Dee Dunn", "Chief Financial Officer")])
 
+    def test_a_heading_with_a_role_word_never_flips_the_layout(self):
+        """#18 review: "Executive Team" read as a title made a name-first page title-first (every title to the next name)."""
+        rp = teampage.read_people
+        self.assertEqual(rp(["Executive Team", "Alan Abel", "Chief Executive Officer", "Bea Bond", "Chief Financial Officer", "Privacy Policy"]),
+                         [("Alan Abel", "Chief Executive Officer"), ("Bea Bond", "Chief Financial Officer")])
+        got = rp(["Executive Leadership", "Alan Abel", "President", "Bea Bond", "Chief Operating Officer", "Cal Cole",
+                  "Chief Financial Officer", "Dee Dunn"])
+        self.assertIn(got, ([], [("Alan Abel", "President"), ("Bea Bond", "Chief Operating Officer"), ("Cal Cole", "Chief Financial Officer")]))
+        self.assertEqual(rp(["Board of Directors", "Alan Abel", "Chairman of the Board", "Bea Bond", "Chief Executive Officer", "Read more"]),
+                         [("Alan Abel", "Chairman of the Board"), ("Bea Bond", "Chief Executive Officer")])
+
+    def test_ranks_and_portal_links_are_not_top_titles(self):
+        rp = teampage.read_people
+        self.assertEqual(rp(["Team", "Alan Abel", "Senior Managing Director, Operations", "Bea Bond", "Chief Executive Officer"]),
+                         [("Bea Bond", "Chief Executive Officer")])
+        self.assertEqual(rp(["Alys Insider", "Owner Amenities", "Alys Shoppe", "Rental Owner Login"]), [])
+
+    def test_a_place_name_ending_in_and_is_not_a_split_title(self):
+        self.assertFalse(teampage.TITLE_JOIN.search("President, Rhode Island"))
+        self.assertTrue(teampage.TITLE_JOIN.search("President and"))
+
     def test_a_title_over_two_lines(self):
         lines = ["Team", "Alan Abel", "Chief Executive Officer", "Bea Bond", "President &", "Chief Operating Officer", "Cal Cole",
                  "Controller"]
@@ -210,7 +231,10 @@ class TeamPage(unittest.TestCase):
                  ("President, Other Residential", "Example Builders", ("President", False)),
                  ("Founder and Managing Partner at The Example Group", "Example Group Holdings", ("Founder and Managing Partner", True)),
                  ("CEO, President", "Example Builders", ("CEO, President", True)),
-                 ("President & CEO", "Example Builders", ("President & CEO", True))]
+                 ("President & CEO", "Example Builders", ("President & CEO", True)),
+                 ("Executive Chairman, Shareholder", "Example Builders", ("Executive Chairman, Shareholder", True)),   # two roles
+                 ("Owner, PSI Inc.", "Plumbing Services", ("Owner", True)),            # the firm's own initials
+                 ("Owner, PSI Inc.", "Blue Ridge Mechanical", ("Owner", False))]
         for role, firm, want in cases:
             self.assertEqual(teampage.role_at_firm(role, firm), want, role)
 
