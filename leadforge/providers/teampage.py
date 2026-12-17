@@ -19,8 +19,9 @@ NAME = "teampage"
 CAPABILITIES = ("people",)
 NEEDS_DOMAIN = True                  # the pipeline passes domain= to people()
 ALSO_SPENDS = ("searxng",)           # the profile lookups; check_profile asks for this cap too
-MAX_PAGES = 3
+MAX_PAGES = 6
 MAX_PEOPLE = 3
+SKIP_PAGES = re.compile(r"(?:^|[/\-_.])(careers?|jobs?|join|hiring|faqs?|blog|news|press|events?|contact|privacy|terms|login|portal|residents?|apply|pay|search|listings?|floor[-_]?plans?|amenities|gallery|energy|warranty)(?=$|[/\-_.])", re.I)   # not where leaders are listed
 PAGE_WORDS = re.compile(r"(leadership|our[-_ ]?team|the[-_ ]?team|team|executive|management|principals|our[-_ ]?people|"
                         r"people|who[-_ ]?we[-_ ]?are|about[-_ ]?us|about|our[-_ ]?story|company)", re.I)
 TITLE = re.compile(r"\b(chief executive officer|ceo|president|founder|co-?founder|owner|principal|managing partner|"
@@ -64,8 +65,11 @@ def _links(page, base):
         if u.scheme not in ("http", "https") or re.sub(r"^www\.", "", u.netloc.lower()) != host:
             continue
         label = " ".join(re.sub(r"<[^>]+>", " ", label).split())
+        if SKIP_PAGES.search(u.path):
+            continue
         if PAGE_WORDS.search(u.path) or PAGE_WORDS.search(label):
-            score = 0 if re.search(r"leader|team|executive|principal|people", u.path + " " + label, re.I) else 1
+            score = (0 if re.search(r"leader|team|executive|principal|people|officer|management|board", u.path + " " + label, re.I)
+                     else 1, u.path.count("/"), len(u.path))       # leaders first, then the shallowest pages
             url = urllib.parse.urlunsplit((u.scheme, urllib.parse.urlsplit(base).netloc, u.path, "", ""))   # one form per page
             out.append((score, url.rstrip("/")))
     seen, ordered = set(), []
@@ -89,6 +93,8 @@ def read_people(lines):
     """(name, title) pairs from a page's text lines: 'Jane Roe, President', 'Jane Roe - CEO', or a name line followed
     (or preceded) by a title line. Only top titles; vice presidents, regional and property managers are skipped."""
     out, stacked = [], []
+    # a quote's attribution line ("– Jane Roe, President", "— Jane Roe | CEO"): drop the leading dash or quote mark
+    lines = [re.sub(r"^[\s\-–—~\"“”'‘’]+(?=[A-Z])", "", ln) for ln in lines]
     for i, ln in enumerate(lines):
         if not TITLE.search(ln) or len(ln) > 80 or BIO.search(ln):
             continue
@@ -117,12 +123,57 @@ def read_people(lines):
     return uniq
 
 
-def _get(http, url):
+def _fetch(http, url):
+    """(page text, address it ended at after redirects). ("", url) for a dead site, a timeout or a page that is not UTF-8."""
     try:
         r = http.request("GET", url, headers={"Accept": "text/html"}, timeout=30)
-    except (HTTPError, OSError, ValueError):     # a dead site, a timeout, a page that is not UTF-8: no people from it
-        return ""
-    return r.get("_text", "") if isinstance(r, dict) else ""
+    except (HTTPError, OSError, ValueError):
+        return "", url
+    if not isinstance(r, dict):
+        return "", url
+    return r.get("_text", ""), r.get("_url") or url
+
+
+def _get(http, url):
+    return _fetch(http, url)[0]
+
+
+def _origin(url):
+    u = urllib.parse.urlsplit(url)
+    return f"{u.scheme or 'https'}://{u.netloc}"
+
+
+GENERIC_TITLE = re.compile(r"^(home(\s*page)?|welcome|index|official (web)?site|about( us)?|our (team|company)|untitled|default)$", re.I)
+PARKED_HOSTS = ("sedo.com", "afternic.com", "dan.com", "hugedomains.com", "godaddy.com", "parkingcrew.net", "bodis.com",
+                "undeveloped.com", "squadhelp.com", "atom.com", "namecheap.com", "domainmarket.com", "brandbucket.com")
+PARKED_PAGE = re.compile(r"(this domain (name )?(is|may be) for sale|buy this domain|domain (is )?for sale|"
+                         r"parked (free|domain)|this domain has been registered|make an offer on this domain)", re.I)
+
+
+def site_name(page, host=""):
+    """The site's own name, trusted only when the site's address carries it: og:site_name, else a part of the <title>, kept
+    only if one of its distinctive words (no filler, suffix or industry words) is in the host name ("Home | The Founders
+    Group" on thefoundersgroup.com -> "The Founders Group"; a tagline or "Our Story" -> ""). Without a host, "" always."""
+    compact = re.sub(r"[^a-z0-9]", "", host.lower())
+    m = (re.search(r'(?is)<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']{2,80})', page)
+         or re.search(r'(?is)<meta[^>]+content=["\']([^"\']{2,80})["\'][^>]+property=["\']og:site_name', page))
+    parts = [html.unescape(m.group(1)).strip()] if m else []
+    if not parts:
+        t = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
+        parts = [p.strip() for p in re.split(r"\s+[|\-–—:]\s+", html.unescape(t.group(1)).strip())] if t else []
+    for p in parts:
+        if p and not GENERIC_TITLE.match(p) and len(p) <= 80 and compact and any(len(w) > 2 and w in compact for w in _distinct(p)):
+            return re.sub(r"(?i)^(welcome to|about)\s+", "", p).strip()
+    return ""
+
+
+def _parked(final, page):
+    host = _host(final)
+    return any(host == h or host.endswith("." + h) for h in PARKED_HOSTS) or bool(PARKED_PAGE.search(page[:20000]))
+
+
+def _host(url):
+    return re.sub(r"^www\.", "", urllib.parse.urlsplit(url).netloc.lower())
 
 
 def _robots(http, base):
@@ -168,6 +219,16 @@ GENERIC_FIRM_WORDS = {"the", "a", "and", "of", "group", "company", "companies", 
                       "corporation", "properties", "property", "real", "estate", "partners", "holdings", "services", "lp", "ltd"}
 
 
+STOP_WORDS = {"to", "for", "our", "your", "we", "us", "welcome", "story", "at", "in", "on", "with", "by", "an", "is", "are",
+              "from", "life", "living", "home", "homes", "building", "build", "communities", "community", "residential",
+              "official", "site", "page", "about", "news", "people", "team", "leadership", "contact"}
+
+
+def _distinct(x):
+    """The words of a name that can tell one firm from another (no firm suffixes, filler or industry words)."""
+    return {w for w in re.findall(r"[a-z0-9]+", (x or "").lower()) if w not in GENERIC_FIRM_WORDS and w not in STOP_WORDS and len(w) > 1}
+
+
 def role_at_firm(role, firm_name):
     """(role without its organisation, ok). A role that names an organisation ("COO at X", "President, X") counts only when
     X shares a distinctive word with the firm: a team page also lists people whose own role is at another company."""
@@ -175,11 +236,10 @@ def role_at_firm(role, firm_name):
          or re.match(r"^(.*?\b(?:ceo|president|founder|owner|principal|chairman|chair|partner|coo|cfo))\s+of\s+(.+)$", role, re.I))
     if not m or not TITLE.search(m.group(1)) or TITLE.search(m.group(2)) and not re.search(r"\s(?:at|@)\s", role):
         return role, True                    # no organisation in it ("CEO, President" is two titles, not a company)
-    words = lambda x: {w for w in re.findall(r"[a-z0-9]+", x.lower()) if w not in GENERIC_FIRM_WORDS and len(w) > 1}
-    return m.group(1).strip(), bool(words(m.group(2)) & words(firm_name))
+    return m.group(1).strip(), bool(_distinct(m.group(2)) & _distinct(firm_name))
 
 
-def linkedin_for(name, firm_name, http=None, budget=None):
+def linkedin_for(name, firm_name, http=None, budget=None, also=()):
     """One SearXNG search for this person's public LinkedIn profile, returned as (link, role, text). Kept only if the result
     names the person AND the person's own role there (profile_role) is a top title with no lower word in it: the page's
     name-title pairing is a layout guess, this is the independent check that drops a mispaired vice president or manager."""
@@ -190,16 +250,21 @@ def linkedin_for(name, firm_name, http=None, budget=None):
         link = re.sub(r"^https?://([a-z]{2,3}\.)?linkedin\.com", "https://www.linkedin.com", (it.get("url") or "").split("?")[0].rstrip("/"))
         if "linkedin.com/in/" not in link or last not in (it.get("title") or "").lower():
             continue
-        role, same_firm = role_at_firm(profile_role(it.get("title"), it.get("content")), firm_name)
+        found_role = profile_role(it.get("title"), it.get("content"))
+        role, same_firm = role_at_firm(found_role, firm_name)
+        for other in also:                       # the firm's other name (the parent company its site moved to)
+            if not same_firm:
+                role, same_firm = role_at_firm(found_role, other)
         if top_role(role) and same_firm:
             return link, role, (it.get("title") or "") + " | " + (it.get("content") or "")
         return "", "", ""                # this person's profile, but it does not confirm a top title
     return "", "", ""
 
 
-def site_people(http, budget, domain):
+def site_people(http, budget, domain, info=None):
     """(name, title, page url) for every decision-maker the firm's own pages print next to a top title, in page order; [] when the
-    site is unreachable or its robots.txt says no. Page reads are charged to the teampage cap."""
+    site is unreachable or its robots.txt says no. Page reads are charged to the teampage cap. ``info`` (a dict), when given,
+    gets "moved_to" (the host a redirect ended on) and "site_name" (that site's own name) when the site moved."""
     base = "https://" + domain
     if budget:
         budget.spend(NAME, 1, "robots.txt " + domain)
@@ -208,9 +273,32 @@ def site_people(http, budget, domain):
         budget.spend(NAME, 1, "home " + domain)
     if not rp.can_fetch("leadforge", base + "/"):
         return []
-    home = _get(http, base)
+    home, final = _fetch(http, base)
+    if not home and not domain.startswith("www."):       # some sites answer only on www: read that host's robots first
+        www = "https://www." + domain
+        if budget:
+            budget.spend(NAME, 1, "robots.txt www." + domain)
+        rp = _robots(http, www)
+        if not rp.can_fetch("leadforge", www + "/"):
+            return []
+        if budget:
+            budget.spend(NAME, 1, "home www." + domain)
+        home, final = _fetch(http, www)
+        base = www                                       # robots already read for this host
     if not home:
         return []
+    if _origin(final).lower() != base.lower():         # another host, www. included: obey that host's own robots.txt
+        if budget:
+            budget.spend(NAME, 1, "robots.txt " + urllib.parse.urlsplit(final).netloc)
+        rp = _robots(http, _origin(final))
+        if not rp.can_fetch("leadforge", _origin(final) + "/"):
+            return []
+    if _host(final) != _host(base):                      # moved to another site (a parent company)
+        if _parked(final, home):                         # a parked or for-sale domain is no site at all
+            return []
+        if info is not None:
+            info.update(moved_to=_host(final), site_name=site_name(home, _host(final)))
+    base = _origin(final)                                # links are kept and fetched on the host the visitor lands on
     pages = [(base, home)]
     for url in _links(home, base)[:MAX_PAGES]:
         if not rp.can_fetch("leadforge", url):
@@ -232,14 +320,21 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     if not domain:
         return []
     http = http or Transport()
-    found = site_people(http, budget, domain)
+    info = {}
+    found = site_people(http, budget, domain, info)
+    # A site that moved to a parent company: its people are checked against the landed site's own specific name (and the
+    # name we searched for), and go out under the landed name with the move in their evidence, so a hand check sees it.
+    # No specific landed name: only the name we searched for counts, as for any site.
+    landed = info.get("site_name") or ""
+    firm_out = landed or firm_name
+    moved = f"; site moved from {domain} to {info['moved_to']}" if info.get("moved_to") else ""
     where = {n: u for n, _, u in found}
     out = []
     for n, t, _ in found[:MAX_PEOPLE]:
-        link, role, snippet = linkedin_for(n, firm_name, http, budget)
+        link, role, snippet = linkedin_for(n, firm_out, http, budget, also=(firm_name,) if landed else ())
         if not link:
             continue
         # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
-        out.append(Person(name=n, firm=firm_name, title=role, linkedin=link, source=NAME,
-                          evidence=f"{n} - {role} - {firm_name} (profile; team page {where[n]} reads: {t}) | {snippet}"[:500]))
+        out.append(Person(name=n, firm=firm_out, title=role, linkedin=link, source=NAME,
+                          evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
     return out
