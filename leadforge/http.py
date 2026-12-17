@@ -37,7 +37,7 @@ class Transport:
                     try:
                         return json.loads(raw)
                     except ValueError:
-                        return {"_text": raw}
+                        return {"_text": raw, "_url": r.geturl()}     # _url: where redirects ended
             except urllib.error.HTTPError as e:  # noqa: PERF203
                 txt = e.read().decode(errors="replace")
                 if e.code in (429, 500, 502, 503, 504) and attempt < 2:
