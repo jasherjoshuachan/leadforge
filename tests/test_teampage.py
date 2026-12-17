@@ -78,6 +78,29 @@ class TeamPage(unittest.TestCase):
                  "Cal Cole, CCIM"]
         self.assertEqual(teampage.read_people(lines), [])
 
+    def test_a_plain_name_first_page_is_read(self):
+        """17 Dec 2026 benchmark (M-PR95): name, title, name, title... tied the old count (the next card's name sits under
+        every title) and whole leadership pages were skipped (Trimont, FRED, Roberts, Hunt)."""
+        lines = ["Our Leadership Team", "Alan Abel", "President / CEO", "Bea Bond", "EVP General Counsel", "Cal Cole",
+                 "Chief Financial Officer", "Dee Dunn", "VP, Operations"]
+        self.assertEqual(teampage.read_people(lines), [("Alan Abel", "President / CEO"), ("Cal Cole", "Chief Financial Officer")])
+
+    def test_one_layout_per_page_even_past_an_unreadable_name(self):
+        # "CJ Cole" does not read as a name: the run after it starts with a title, but the page is name-first
+        lines = ["Leadership", "Alan Abel", "President", "Bea Bond", "EVP Operations", "CJ Cole", "Chief Product Officer",
+                 "Dee Dunn", "Chief Financial Officer", "Eve Ely", "Director of Finance"]
+        self.assertEqual(teampage.read_people(lines), [("Alan Abel", "President"), ("Dee Dunn", "Chief Financial Officer")])
+
+    def test_a_title_over_two_lines(self):
+        lines = ["Team", "Alan Abel", "Chief Executive Officer", "Bea Bond", "President &", "Chief Operating Officer", "Cal Cole",
+                 "Controller"]
+        self.assertEqual(teampage.read_people(lines), [("Alan Abel", "Chief Executive Officer"),
+                                                       ("Bea Bond", "President & Chief Operating Officer")])
+
+    def test_a_title_first_page_still_reads_title_then_name(self):
+        lines = ["Our Team", "Chief Executive Officer", "Alan Abel", "Vice President", "Bea Bond", "Chief Financial Officer", "Cal Cole"]
+        self.assertEqual(teampage.read_people(lines), [("Alan Abel", "Chief Executive Officer"), ("Cal Cole", "Chief Financial Officer")])
+
     def test_prefixes_and_credentials_leave_the_bare_name(self):
         for written in ("Dr. Cal Cole", "Mr. Cal Cole", "Cal Cole, CPM®", "Cal Cole, CRE", "Cal Cole, Ph.D.", "Cal Cole, R.P.A.",
                         "Cal Cole CCIM", "Cal Cole, CPM, CCIM"):

@@ -103,17 +103,24 @@ def read_people(lines):
             out.append((i, _is_name(m.group(1)), m.group(2).strip()))
         else:
             stacked.append(i)
-    # Name and title on separate lines: one page uses one layout, so pick it from the whole page (does a name sit above the
-    # titles, or below them?), pairing every title (vice presidents too) before the lower ones are dropped. Pairing title by
-    # title would hand a title-first page's titles to the previous card's name.
-    above = sum(1 for i in stacked if i > 0 and _is_name(lines[i - 1]))
-    below = sum(1 for i in stacked if i + 1 < len(lines) and _is_name(lines[i + 1]))
-    # an equal count says nothing (a heading that looks like a name sits above a title-first page's first title): skip
-    step = -1 if above > below else (1 if below > above else 0)
+    # Name and title on separate lines: one page uses one layout (name above its title, or below it). A run of cards (name,
+    # title, name, title...) that starts with a name and ends with a title is name-first; title first and name last is
+    # title-first; a run that starts and ends alike (a heading that reads like a name above a title-first page) says nothing.
+    # The runs' pairs vote; with no deciding run, the older count of names above and below the top titles decides.
+    # Counting alone ties on a plain name-first page (the next card's name sits under every title) and lost whole pages.
+    step = _layout(lines, {i for i, _, _ in out}, stacked)
     for i in (stacked if step else ()):
         j = i + step
         if 0 <= j < len(lines) and _is_name(lines[j]):
-            out.append((i, _is_name(lines[j]), lines[i].strip()))
+            k = i                                   # a title split over two lines ("President &" / "Chief Operating Officer")
+            title = lines[i].strip()
+            if step == -1:
+                while k + 1 < len(lines) and _role_line(lines[k + 1]) and title.endswith(("&", "and", ",", "/")):
+                    k += 1; title += " " + lines[k].strip()
+            out.append((i, _is_name(lines[j]), title))
+    for i, j, title in _split_titles(lines, step):
+        if not any(o[0] == i for o in out):
+            out.append((i, _is_name(lines[j]), title))
     out = [(n, t) for _, n, t in sorted(out) if not NOT_TOP.search(t)]     # page order
     seen, uniq = set(), []
     for n, t in out:
@@ -121,6 +128,55 @@ def read_people(lines):
             seen.add(n.lower())
             uniq.append((n, t))
     return uniq
+
+
+ROLE_WORDS = re.compile(r"\b(officer|director|vice president|vp|evp|svp|avp|manager|head|counsel|chief|partner|principal|"
+                        r"president|founder|co-?founder|owner|chairman|chairwoman|chair|ceo|cfo|coo|cmo|cto|cio|treasurer|"
+                        r"secretary|controller|superintendent|estimator|executive|broker|agent|associate|analyst|coordinator|"
+                        r"administrator|accountant|engineer|specialist|supervisor|lead)\b", re.I)
+
+
+def _role_line(ln):
+    """A line that reads as a job title (any level), so a card run can be followed past a vice president or a manager."""
+    return len(ln) <= 80 and bool(ROLE_WORDS.search(ln)) and not BIO.search(ln) and not _is_name(ln)
+
+
+def _layout(lines, inline, stacked):
+    """-1 when names sit above their titles on this page, 1 when below, 0 when the page does not say."""
+    kinds = []                                     # one entry per line: "N" name, "T" title, None anything else
+    for i, ln in enumerate(lines):
+        kinds.append(None if i in inline else ("N" if _is_name(ln) else ("T" if _role_line(ln) else None)))
+    votes, run = {-1: 0, 1: 0}, []
+    def close(run):
+        groups = [k for n, k in enumerate(run) if n == 0 or k != run[n - 1] or k == "N"]   # a multi-line title is one
+        if len(groups) >= 2 and "N" in groups and "T" in groups and groups[0] != groups[-1]:
+            votes[-1 if groups[0] == "N" else 1] += groups.count("N")
+    for n, k in enumerate(kinds):
+        if k is None or (k == "N" and run and run[-1] == "N"):      # two names in a row: a heading, a new run starts
+            close(run); run = [k] if k else []
+        else:
+            run.append(k)
+    close(run)
+    if votes[-1] != votes[1]:
+        return -1 if votes[-1] > votes[1] else 1
+    above = sum(1 for i in stacked if i > 0 and _is_name(lines[i - 1]))
+    below = sum(1 for i in stacked if i + 1 < len(lines) and _is_name(lines[i + 1]))
+    # an equal count says nothing (a heading that looks like a name sits above a title-first page's first title): skip
+    return -1 if above > below else (1 if below > above else 0)
+
+
+def _split_titles(lines, step):
+    """A top title whose first line is not a top title on its own ("President &" / "Chief Operating Officer" reads as two
+    lines; the second one is a title line too): (title line, name line, joined title) on a name-first page."""
+    out = []
+    if step != -1:
+        return out
+    for i in range(1, len(lines) - 1):
+        if _is_name(lines[i - 1]) and _role_line(lines[i]) and not TITLE.search(lines[i]) and lines[i].rstrip().endswith(("&", "and", ",", "/")):
+            joined = lines[i].strip() + " " + lines[i + 1].strip()
+            if _role_line(lines[i + 1]) and TITLE.search(joined):
+                out.append((i, i - 1, joined))
+    return out
 
 
 def _fetch(http, url):
