@@ -391,14 +391,103 @@ def role_at_firm(role, firm_name):
     return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
 
-def linkedin_for(name, firm_name, http=None, budget=None, also=()):
-    """One SearXNG search for this person's public LinkedIn profile, returned as (link, role, text). Kept only if the result
-    names the person AND the person's own role there (profile_role) is a top title with no lower word in it: the page's
-    name-title pairing is a layout guess, this is the independent check that drops a mispaired vice president or manager."""
+RETIRED = re.compile(r"\b(retired|former|formerly|emeritus)\b|\bex-", re.I)
+# any word that says what someone does: a part of a LinkedIn result holding one is a role, never silence
+ROLE_WORD = re.compile(r"\b(manager|engineer|broker|agent|estimator|superintendent|developer|accountant|analyst|consultant|"
+                       r"specialist|coordinator|officer|director|partner|executive|lead|leader|attorney|counsel|lawyer|"
+                       r"realtor|architect|designer|technician|administrator|supervisor|foreman|operator|investor|advisor|"
+                       r"adviser|associate|assistant|intern|recruiter|clerk|member|board|team|head|chief|vp|svp|evp|cpa|"
+                       r"sales|leasing|marketing|operations|finance|controller|treasurer|secretary|trustee|student|"
+                       r"self-employed|freelance|entrepreneur|builder|contractor|electrician|plumber|installer|teacher)\b",
+                       re.I)
+CREDENTIAL = re.compile(r"^(?:mba|pmp|cpa|ccim|sior|cpm|phd|ph\.d\.|jd|pe|esq\.?|jr\.?|sr\.?|ii|iii|iv|leed ap|cfa|cfp)$", re.I)
+LEGAL_WORDS = (FIRM_SUFFIXES - {"the"}) | {"l", "c"}      # "L.L.C." splits into l, l, c
+# parts of a LinkedIn snippet that say nothing about a role; everything else in it must be this firm's name. Each cut-out
+# is checked on its own before it is dropped (_neutral): a role, another label or a separator inside one keeps it in.
+NEUTRAL = re.compile(r"(?:Location|Education)\s*:\s*(?:\b(?:St|Ft|Mt)\.\s|[^·\n.])+"
+                     r"|\d[\d,.]*[KkMm]?\+?\s+(?:connections|followers)(?:\s+on\s+LinkedIn)?"
+                     r"|View\s[^·\n]{0,120}?profile on LinkedIn(?:,[^.·\n]*)?"
+                     r"|\b[A-Z][a-z]{2} \d{1,2}, \d{4}\b", re.I)
+_CRED = r"(?:MBA|PMP|CPA|CCIM|SIOR|CPM|PhD|Ph\.D\.|JD|PE|Esq\.?|Jr\.?|Sr\.?|II|III|IV|CFA|CFP)"
+VIEW_LINE = re.compile(r"View\s+(?P<who>[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,4}(?:,\s*" + _CRED + r")*)['’]s\s+profile on "
+                       r"LinkedIn(?:,\s+(?:a|the)\s+(?:world['’]s\s+largest\s+)?professional\s+community"
+                       r"(?:\s+of\s+[\d.,]+\s*(?:billion|million)?\s*members)?)?\.?$")
+STUFFED = re.compile(r"[|;!…]|\s[-–—]\s|\.\.\.|:\s*$|\b[A-Z][a-z]+(?:\s+[a-z]+)?\s*:", re.I)
+
+
+def _neutral(part):
+    """Is this cut-out of a snippet really free of any role? (code review round five on leadforge #20)"""
+    p = part.strip()
+    if p.lower().startswith("view"):                          # LinkedIn's fixed line, with only a name in it
+        m = VIEW_LINE.match(p)
+        return bool(m) and not (ROLE_WORD.search(m["who"]) or TITLE.search(m["who"]) or RETIRED.search(m["who"]))
+    if ROLE_WORD.search(p) or TITLE.search(p) or ROLE_NOT_TOP.search(p) or RETIRED.search(p) or "@" in p:
+        return False
+    label, _, value = p.partition(":")
+    if not value:                                            # a count or a date
+        return True
+    if STUFFED.search(value):                                # a second "Label:", or a separator a role could hide behind
+        return False
+    words = re.findall(r"[a-z0-9]+", value.lower())
+    if len(words) > (6 if label.strip().lower() == "location" else 10) or set(words) & LEGAL_WORDS:
+        return False                                         # longer than a place or a school, or a company's legal ending
+    if label.strip().lower() == "location":
+        return not re.search(r"\b(?:at|of)\b", value, re.I)
+    # Education: "University of Texas at Austin" is a school's name; "at"/"of" after a comma, or a verb, is not
+    return not (re.search(r",[^,]*\b(?:at|of)\b", value, re.I) or
+                re.search(r"\b(?:works?|working|worked|employed|joined|joining|now|currently|serves?|serving)\b", value, re.I))
+
+
+def _shows_no_role(title, content, firms):
+    """True only when a LinkedIn result says nothing about the person's role and names no other firm. An allow-list: after
+    the name the headline holds only "--" or this firm's whole name (its own words and legal endings, nothing else), with
+    only credentials after a comma; in the snippet, once the parts known to say nothing about a role are taken out (the
+    Location and Education values, connection and follower counts, LinkedIn's "View ...'s profile" line, a post's date,
+    the "Experience:" label), every piece left is "--" or this firm's whole name; nothing says retired, former or ex-.
+    Anything else is a reading that does not support the page, never silence (four code-review rounds on leadforge #20)."""
+    def firm_only(x):
+        x = x.replace("...", "").replace("…", "").strip(" -–—,·.")
+        if not x or x == "--":
+            return True
+        if ROLE_WORD.search(x) or TITLE.search(x) or ROLE_NOT_TOP.search(x) or re.search(r"\s(?:at|@)\s", " " + x + " "):
+            return False
+        # the whole part must be this firm's name: once the firm's own words, legal endings and "the" are taken out,
+        # nothing may be left ("Example Builders HR", "Example Builders / Other Co", "Example Realty" all leave a word)
+        words = re.findall(r"[a-z0-9]+", x.lower())
+        for f in firms:
+            mine = set(re.findall(r"[a-z0-9]+", (f or "").lower()))
+            key = _distinct(f) or (mine - FIRM_SUFFIXES)        # a filler-only firm name: all of its words are the key
+            if f and words and (set(words) & key if _distinct(f) else key <= set(words)) and \
+                    all(w in mine or w in LEGAL_WORDS or w == "the" for w in words):
+                return True
+        return False
+    text = (title or "") + " " + (content or "")
+    if RETIRED.search(text):
+        return False
+    t = re.sub(r"\s*[|\-–—]\s*LinkedIn.*$", "", title or "", flags=re.I)
+    parts = re.split(r"\s+[-–—|]\s+", t)
+    name, rest = parts[0], parts[1:]
+    if "," in name and not all(CREDENTIAL.match(y.strip()) for y in name.split(",")[1:] if y.strip()):
+        return False                                     # "Name, Leasing Manager"
+    if not all(firm_only(x) for x in rest):
+        return False
+    c = NEUTRAL.sub(lambda m: " · " if _neutral(m.group(0)) else m.group(0), content or "")
+    c = re.sub(r"\bExperience\s*:\s*", " · ", c, flags=re.I)
+    return all(firm_only(piece) for piece in re.split(r"\s*·\s*|\n|\|\s|(?<=[a-z0-9)])\.(?:\s+|$)", c))
+
+
+def profile_check(name, firm_name, http=None, budget=None, also=()):
+    """One SearXNG search for this person's public LinkedIn profile -> (status, link, role, text). status is "confirmed" (the
+    result names the person AND the person's own role there, profile_role, is a top title at this firm with no lower word in
+    it), "contradicted" (their profile shows another role, a role at another firm, or says retired or former), "silent"
+    (the result names the person but shows no role and no other firm: _shows_no_role), "none" (the search answered and no
+    result is this person's profile) or "failed" (no results at all while engines failed). The page's
+    name-title pairing is a layout guess; this is the independent check that drops a mispaired vice president or manager."""
     if budget:
         budget.spend(searxng.NAME, 1, "profile " + name)
     last = name.split()[-1].lower()
-    for it in searxng.search(f'"{name}" {firm_name} linkedin', http).get("results", []):
+    r = searxng.search(f'"{name}" {firm_name} linkedin', http) or {}
+    for it in r.get("results", []):
         link = re.sub(r"^https?://([a-z]{2,3}\.)?linkedin\.com", "https://www.linkedin.com", (it.get("url") or "").split("?")[0].rstrip("/"))
         if "linkedin.com/in/" not in link or last not in (it.get("title") or "").lower():
             continue
@@ -407,10 +496,25 @@ def linkedin_for(name, firm_name, http=None, budget=None, also=()):
         for other in also:                       # the firm's other name (the parent company its site moved to)
             if not same_firm:
                 role, same_firm = role_at_firm(found_role, other)
+        text = (it.get("title") or "") + " | " + (it.get("content") or "")
         if top_role(role) and same_firm:
-            return link, role, (it.get("title") or "") + " | " + (it.get("content") or "")
-        return "", "", ""                # this person's profile, but it does not confirm a top title
-    return "", "", ""
+            return "confirmed", link, role, text
+        if _shows_no_role(it.get("title"), it.get("content"), (firm_name,) + tuple(also)):
+            # the result shows no role at all ("Name - Acme Homes", "Name - --", "Experience: Acme Homes"): it neither
+            # confirms nor contradicts the page (M-PR95 benchmark: most such leaders were right)
+            return "silent", link, "", text
+        return "contradicted", "", "", ""        # this person's profile shows another role, another firm, or retired
+    # nothing came back and engines failed: nothing was checked. Some engines failing alongside an answer is "none": on
+    # our SearXNG brave, google and qwant are listed unresponsive on every query (18 Dec 2026), so that is the normal case
+    if not r.get("results") and r.get("unresponsive_engines"):
+        return "failed", "", "", ""
+    return "none", "", "", ""
+
+
+def linkedin_for(name, firm_name, http=None, budget=None, also=()):
+    """(link, role, text) for a profile that confirms a top title at this firm, else ("", "", "")."""
+    status, link, role, text = profile_check(name, firm_name, http, budget, also)
+    return (link, role, text) if status == "confirmed" else ("", "", "")
 
 
 def site_people(http, budget, domain, info=None):
@@ -468,7 +572,11 @@ def site_people(http, budget, domain, info=None):
 
 
 def people(firm_name, titles=None, http=None, budget=None, domain=""):
-    """Decision-makers named on the firm's own site, each with a LinkedIn profile when one is found."""
+    """Decision-makers named on the firm's own site. Each goes out with a LinkedIn profile when one confirms the top title.
+    One the profile search finds no profile for, or only a result showing no role, still goes out, as the "site" tier (M-PR96): the firm's own
+    leadership page is the evidence, linkedin is empty and extra["tier"] is "site", after every profile-confirmed person.
+    A profile that contradicts the page (another role, another firm, retired) still drops the person; so does a failed search,
+    and so does a site that moved to a host whose own name could not be read."""
     if not domain:
         return []
     http = http or Transport()
@@ -484,13 +592,25 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
     # a page title that names another organisation ("Managing Director, Trinity Capital" on an advisors page) is someone
     # else's role: skipped before a lookup is spent on it (M-PR95 benchmark: 5 of the site reader's 16 wrong people)
     found = [x for x in found if role_at_firm(x[1], firm_out)[1] or role_at_firm(x[1], firm_name)[1]]
-    out = []
+    # the site tier rests on the page being the firm's own: a site that moved to a host whose own name we could not read
+    # may be someone else's, so only a profile-confirmed person goes out from it
+    own_site = bool(landed) or not info.get("moved_to")
+    out, site = [], []
     for n, t, _ in found[:MAX_PEOPLE]:
-        link, role, snippet = linkedin_for(n, firm_out, http, budget, also=(firm_name,) if landed else ())
-        if not link:
-            continue
-        # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
+        status, link, role, snippet = profile_check(n, firm_out, http, budget, also=(firm_name,) if landed else ())
         # domain: the host the site lives on now, so the email is looked for (and checked) at the firm's current address
-        out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
-                          evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
-    return out
+        if status == "confirmed":
+            # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
+            out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
+                              evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
+        elif status in ("none", "silent") and own_site:
+            # the title is the page's; a profile that shows no role is kept only as evidence (its link stays out of the
+            # linkedin column: it confirms no title, and may be a namesake)
+            page_role = role_at_firm(t, firm_out)[0] or role_at_firm(t, firm_name)[0] or t
+            seen = f"LinkedIn result {link} shows no role" if status == "silent" else "no LinkedIn profile found"
+            if top_role(page_role):
+                site.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=page_role, linkedin="",
+                                   source=NAME, extra={"tier": "site"},
+                                   evidence=(f"{n} - {page_role} - {firm_out} (site only: {seen}; "
+                                            f"team page {where[n]} reads: {t}{moved})" + (f" | {snippet}" if snippet else ""))[:500]))
+    return out + site

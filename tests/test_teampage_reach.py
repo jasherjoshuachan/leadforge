@@ -48,7 +48,8 @@ class Reach(unittest.TestCase):
                  moved={"https://oldname.test": "https://founders.test/"},
                  profiles={"Ross Mac": ("https://www.linkedin.com/in/rossmac", "Ross Mac - Principal - The Founders Group | LinkedIn")})
         out = teampage.people("Old Name Companies", http=s, domain="oldname.test")
-        self.assertEqual([(p.name, p.linkedin) for p in out], [("Ross Mac", "https://www.linkedin.com/in/rossmac")])
+        self.assertEqual([(p.name, p.linkedin) for p in out], [("Ross Mac", "https://www.linkedin.com/in/rossmac"), ("Ann Bee", "")])
+        self.assertEqual(out[1].extra, {"tier": "site"})                   # no profile at all: the site tier (M-PR96)
 
     def test_a_site_that_answers_only_on_www(self):
         home = '<a href="/leadership">Leadership</a>'
@@ -176,6 +177,7 @@ class Reach(unittest.TestCase):
         s = Site({"https://other.test/": home, "https://other.test/our-team": TEAM},
                  moved={"https://oldname.test": "https://other.test/"},
                  profiles={"Ross Mac": ("https://www.linkedin.com/in/rossmac", "Ross Mac - President at Home Builders Association | LinkedIn")})
+        # Ann Bee has no profile, but the landed site's own name is unknown, so the page is no proof she leads this firm
         self.assertEqual(teampage.people("Old Name Companies", http=s, domain="oldname.test"), [])
 
     def test_a_parked_or_for_sale_domain_is_no_site(self):

@@ -378,7 +378,9 @@ def _run(profile, out_dir, http, log):
                     row = as_dict(p)
                     row["state"] = f.state
                     row["headcount"] = f.headcount        # Hunter band ("201-500|...") or what the record says ("250 active in plan (2024)")
-                    row["confidence"] = p.extra.get("confidence", "check")
+                    # a site-tier person (no LinkedIn profile, the firm's own page is the evidence: M-PR96) stays marked "site"
+                    # whatever confidence the vetting gave, so nobody takes the row for a LinkedIn-checked lead
+                    row["confidence"] = "site" if p.extra.get("tier") == "site" else p.extra.get("confidence", "check")
                     row["vet"] = p.extra.get("vet", "")
                     row["licence"], row["founded"], row["age_source"], row["age_kind"] = f.licence, f.founded, f.age_source, f.age_kind
                     row["owner_source"] = p.extra.get("owner_source", "")

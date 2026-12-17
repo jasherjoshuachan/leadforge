@@ -200,13 +200,183 @@ class TeamPage(unittest.TestCase):
         self.assertEqual(teampage.people("Example Builders", http=Fake(pages=SITE)), [])
         self.assertEqual(teampage.people("Example Builders", http=Fake(), domain="dead.test"), [])
 
-    def test_a_person_without_a_matching_profile_is_dropped(self):
+    def test_a_leader_with_no_profile_at_all_goes_out_as_the_site_tier(self):
+        # M-PR96: the search answered and no result is this person's profile: the firm's own page is the evidence
         class NoProfiles(Fake):
             def request(self, method, url, **kw):
                 if "/search?" in url:
                     return {"results": [{"url": "https://www.linkedin.com/in/x", "title": "Somebody Else | LinkedIn"}]}
                 return super().request(method, url, **kw)
-        self.assertEqual(teampage.people("Example Builders", http=NoProfiles(pages=SITE), domain="example-builders.test"), [])
+        out = teampage.people("Example Builders", http=NoProfiles(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, p.title) for p in out],
+                         [("Jane Q. Roe", "President & CEO"), ("John Doe", "Founder"), ("Sam Poe", "Chief Financial Officer")])
+        for p in out:
+            self.assertEqual(p.linkedin, "")
+            self.assertEqual(p.extra, {"tier": "site"})
+            self.assertIn("site only: no LinkedIn profile found", p.evidence)
+            self.assertIn("example-builders.test/leadership", p.evidence)
+
+    def test_profile_confirmed_people_come_before_the_site_tier(self):
+        class OnlySam(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url and "Sam" not in url:
+                    return {"results": []}
+                return super().request(method, url, **kw)
+        out = teampage.people("Example Builders", http=OnlySam(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, bool(p.linkedin)) for p in out], [("Sam Poe", True), ("Jane Q. Roe", False), ("John Doe", False)])
+
+    def test_a_profile_that_contradicts_the_page_still_drops_the_person(self):
+        class Contradicts(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+                    return {"results": [{"url": "https://www.linkedin.com/in/p", "title": f"{name} - Property Manager - Example Builders | LinkedIn"}]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.people("Example Builders", http=Contradicts(pages=SITE), domain="example-builders.test"), [])
+
+    def test_a_result_showing_no_role_neither_confirms_nor_contradicts(self):
+        # "Name - Company | LinkedIn" or a namesake with no role: the page's title goes out as the site tier, the result's
+        # link stays out of the linkedin column; a real other role or "Retired" still drops the person
+        for title, content, status in (
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Austin", "silent"),
+                ("Alan Abel - Example Builders Inc. | LinkedIn", "", "silent"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Example Builders · Location: Austin", "silent"),
+                ("Alan Abel | LinkedIn", "Passionate about building homes families love across central Texas for thirty "
+                                         "years · Experience: Example Builders", "contradicted"),   # a bio line is not silence
+                ("Alan Abel | LinkedIn", "Alan has spent twelve years growing Other Residential Group across Dallas and Fort Worth",
+                 "contradicted"),
+                ("Alan Abel - Example | LinkedIn", "", "silent"),
+                ("Alan Abel, MBA, PMP - Example Builders | LinkedIn", "", "silent"),
+                ("Alan Abel - Example Builders, Inc. | LinkedIn", "", "silent"),
+                ("Alan Abel | LinkedIn", "Experienced leader with a demonstrated history of working in the construction industry for "
+                                         "thirty years · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Other Construction Group", "contradicted"),   # another firm
+                ("Alan Abel - Other Residential | LinkedIn", "Experience: Other Residential", "contradicted"),
+                ("Alan Abel - Retired | LinkedIn", "Retired · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Real Estate Developer · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Leasing Manager - Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Owner, Other Investment Group | LinkedIn", "", "contradicted"),
+                # code review on leadforge #20: a role with no top title in it is a role, never silence
+                ("Alan Abel - Leasing Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Project Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Superintendent - Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Estimator - Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Software Engineer - Google | LinkedIn", "", "contradicted"),
+                # second review round: a role next to the firm's name, a comma headline, a long or dot-less snippet
+                ("Alan Abel - Leasing Manager at Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Leasing Manager at Example Builders · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders Leasing Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Example Builders Leasing Manager · Location: Austin", "contradicted"),
+                ("Alan Abel, Leasing Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Alan has spent twelve years in our Austin office as the leasing manager "
+                                                            "for our communities · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Alan works at Other Residential Group in Dallas as a leasing manager now", "contradicted"),
+                ("Alan Abel - Ex-Example Builders | LinkedIn", "", "contradicted"),
+                # third review round: this firm's name plus another firm or a department word, an Experience line ending at \n
+                ("Alan Abel - Example Builders · Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders / Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders & Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders and Other Co | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Other Co (Example Builders) | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders (Acquired by Other Co) | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders; Other Co · Location: Austin", "contradicted"),
+                ("Alan Abel - Example Builders HR | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders Accounting | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Realty | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Other Co\nLocation: Austin", "contradicted"),
+                ("Alan Abel - The Example Builders Company | LinkedIn", "Experience: Example Builders\nLocation: Austin", "silent"),
+                # the full snippet LinkedIn search results carry, with nothing about a role: silent
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Education: University of Texas at Austin · "
+                 "Location: Greater Minneapolis-St. Paul Area · 500+ connections on LinkedIn. View Alan Abel\u2019s profile on "
+                 "LinkedIn, a professional community of 1 billion members.", "silent"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Example Builders · Location: Austin · 11 connections on LinkedIn.", "silent"),
+                # fourth review round: text after the first field marker is read too
+                ("Alan Abel - Example Builders | LinkedIn", "Current role: Leasing Manager at Other Co · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Seniority: Manager · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Dallas · 500+ connections on "
+                 "LinkedIn. Alan is Director of Sales at Other Co.", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "View Alan Abel's profile on LinkedIn. Alan works at Other Co as VP. "
+                 "Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Dallas. Previously VP at Other Co",
+                 "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Dallas · Other Co", "contradicted")):
+            class One(Fake):
+                def request(self, method, url, **kw):
+                    if "/search?" in url:
+                        return {"results": [{"url": "https://www.linkedin.com/in/alan-abel", "title": title, "content": content}]}
+                    return super().request(method, url, **kw)
+            self.assertEqual(teampage.profile_check("Alan Abel", "Example Builders", http=One())[0], status, title)
+            self.assertEqual(teampage.linkedin_for("Alan Abel", "Example Builders", http=One()), ("", "", ""), title)
+
+        class Silent(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+                    return {"results": [{"url": "https://www.linkedin.com/in/p", "title": f"{name} - Example Builders | LinkedIn"}]}
+                return super().request(method, url, **kw)
+        out = teampage.people("Example Builders", http=Silent(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, p.title, p.linkedin) for p in out],
+                         [("Jane Q. Roe", "President & CEO", ""), ("John Doe", "Founder", ""), ("Sam Poe", "Chief Financial Officer", "")])
+        self.assertIn("LinkedIn result https://www.linkedin.com/in/p shows no role", out[0].evidence)
+
+    def test_silence_needs_this_firms_own_name_not_a_generic_word_of_it(self):
+        self.assertFalse(teampage._shows_no_role("Alan Abel - Holdings | LinkedIn", "", ("Example Holdings",)))
+        self.assertTrue(teampage._shows_no_role("Alan Abel - Example Holdings, LLC | LinkedIn", "", ("Example Holdings",)))
+        self.assertTrue(teampage._shows_no_role("Alan Abel - Living Homes LLC | LinkedIn", "", ("Living Homes",)))   # filler-only name
+        self.assertFalse(teampage._shows_no_role("Alan Abel - Living | LinkedIn", "", ("Living Homes",)))
+
+    def test_a_role_hidden_inside_a_neutral_part_of_the_snippet_is_read(self):
+        # code review round five on leadforge #20: Location/Education values and LinkedIn's "View" line are dropped only
+        # when they hold nothing else
+        firms, title = ("Acme Builders LLC",), "Jane Doe - Acme Builders | LinkedIn"
+        for snippet in ("Location: Houston | Current role: Partner at OtherCo",
+                        "Location: Houston, Texas Experience: OtherCo Inc",
+                        "Education: Rice University Current role: Partner at OtherCo",
+                        "Education: Rice University Seniority: Owner",
+                        "Location: Houston, Texas, CEO of OtherCo",
+                        "Location: Houston; Owner of OtherCo",
+                        "Location: Houston - President, OtherCo",
+                        "Location: Houston \u2026 CEO at OtherCo",
+                        "Location: Houston! CEO at OtherCo",
+                        "Location: St. Louis Partner at OtherCo",
+                        "View Jane Doe, CEO at OtherCo's profile on LinkedIn",
+                        "View Jane Doe's profile on LinkedIn, CEO at OtherCo; 500+ connections",
+                        "Location: Houston, Texas, working at OtherCo",
+                        "Education: Rice University, works at OtherCo",
+                        "Location: Houston OtherCo Inc",
+                        "Location: Houston, Texas and also helping grow a family business today"):
+            self.assertFalse(teampage._shows_no_role(title, snippet, firms), snippet)
+        for snippet in ("Experience: Acme Builders · Education: University of Texas at Austin · Location: St. Louis, Missouri",
+                        "Experience: Acme Builders · Location: Houston, Texas, United States · 1.2K followers",
+                        "View Jane Doe, MBA\u2019s profile on LinkedIn, the world\u2019s largest professional community.",
+                        "Nov 17, 2022 \u00b7 Experience: Acme Builders"):
+            self.assertTrue(teampage._shows_no_role(title, snippet, firms), snippet)
+
+    def test_a_failed_search_checks_nothing_so_ships_nobody(self):
+        class EnginesDown(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    return {"results": [], "unresponsive_engines": [["bing", "timeout"]]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.people("Example Builders", http=EnginesDown(pages=SITE), domain="example-builders.test"), [])
+
+        class SomeEnginesDown(Fake):
+            # engines answered, nothing about the person; others listed unresponsive, as brave, google and qwant are on
+            # every query on our SearXNG: that is "none", or no site-tier person could ever ship
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    return {"results": [{"url": "https://example.test/x", "title": "Unrelated"}],
+                            "unresponsive_engines": [["google", "timeout"]]}
+                return super().request(method, url, **kw)
+        self.assertEqual(teampage.profile_check("Jane Q. Roe", "Example Builders", http=SomeEnginesDown())[0], "none")
+
+    def test_the_basic_vet_keeps_two_site_tier_people_at_one_firm(self):
+        from leadforge.models import Firm, Person
+        from leadforge.plugins import basic_vet_people
+        ps = [Person(name=n, firm="Example Builders", title="President", evidence=f"{n} - President - Example Builders")
+              for n in ("Ann Ash", "Bo Birch", "Ann Ash")]
+        kept = basic_vet_people(ps, Firm(name="Example Builders", domain="example-builders.test"), {"per_firm": 3})
+        self.assertEqual([p.name for p in kept], ["Ann Ash", "Bo Birch"])
 
     def test_page_reads_and_lookups_are_charged_to_their_caps(self):
         b = Budget({"teampage": 10, "searxng": 2}, strict=True)

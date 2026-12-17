@@ -18,7 +18,7 @@ against leads kept.
 
 ## Scoreboard
 
-Measured 17 Dec 2026 on 100 US firms (50 real estate operators, 25 HVAC contractors, 25 developers), against an answer
+Measured 17 Dec 2026 (teampage as shipped re-run 18 Dec 2026) on 100 US firms (50 real estate operators, 25 HVAC contractors, 25 developers), against an answer
 key of **196 leaders** checked by hand from the firms' own sites and public pages, with a source link for every verdict.
 Every name any source gave was judged; a name nobody could prove either way is "unproven", never counted as right.
 The same firms, the same day, 0 paid credits for every row.
@@ -27,17 +27,21 @@ The same firms, the same day, 0 paid credits for every row.
 |---|---|---|---|---|
 | leadforge `teampage` site reader | **75** (38%) | 26 | **5** | **94%** |
 | another open-source lead crawler | 67 (34%) | 25 | 23 | 74% |
+| leadforge `teampage` as shipped (LinkedIn-confirmed + site tier) | 40 (20%) | 22 | 2 | 95% |
 | that crawler + leadforge's LinkedIn check | 32 (16%) | 19 | 4 | 89% |
-| leadforge `teampage` (site reader + LinkedIn profile check) | 31 (16%) | 20 | 2 | 94% |
+| leadforge `teampage` before the site tier (LinkedIn-confirmed only) | 31 (16%) | 20 | 2 | 94% |
 | leadforge `searxng` people search + engine vetting | 18 (9%) | 16 | 33 | 35% |
 
 By segment (site reader vs the other crawler): developers 40 vs 28 of 75, HVAC 4 vs 3 of 24, real estate 31 vs 36 of
-97, the one segment where the other crawler still finds more and the next gap to close.
+97, the one segment where the other crawler still finds more and the next gap to close. teampage as shipped: developers
+17 (0 wrong), HVAC 3 (0 wrong), real estate 20 (2 wrong).
 
-What it says: the site reader finds the most leaders with the fewest wrong people; the LinkedIn profile check keeps
-precision but drops more than half of the leaders a site names (no public profile found, or the profile names the firm
-differently); search engines alone mostly return people at other firms with similar names. Paid search services
-(Tavily, SerpApi, Firecrawl) are not on the board yet. How to score a source yourself:
+What it says: the site reader finds the most leaders with the fewest wrong people. `teampage` ships each of them with a
+LinkedIn profile when one confirms the top title, and otherwise, when no result contradicts the page, as the **site
+tier**: `linkedin` empty, `confidence` "site", the firm's own page as the evidence (rule M-PR96). A LinkedIn result
+showing any role word without a top title, another firm, or "retired"/"ex-" still drops the person: the site
+reader's other leaders are mostly lost there, to namesakes and to headlines that are a role or a slogan. Search engines alone mostly return people at other firms
+with similar names. Only free sources are on the board. How to score a source yourself:
 
 ```bash
 python3 -m leadforge bench truth.json arm-a.json arm-b.json [--segment hvac]   # the table above
