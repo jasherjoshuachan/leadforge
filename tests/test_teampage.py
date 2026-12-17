@@ -241,8 +241,12 @@ class TeamPage(unittest.TestCase):
                 ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Austin", "silent"),
                 ("Alan Abel - Example Builders Inc. | LinkedIn", "", "silent"),
                 ("Alan Abel - -- | LinkedIn", "-- · Experience: Example Builders · Location: Austin", "silent"),
+                ("Alan Abel | LinkedIn", "Passionate about building homes families love across central Texas for thirty "
+                                         "years · Experience: Example Builders", "silent"),
+                ("Alan Abel, MBA, PMP - Example Builders | LinkedIn", "", "silent"),
+                ("Alan Abel - Example Builders, Inc. | LinkedIn", "", "silent"),
                 ("Alan Abel | LinkedIn", "Experienced leader with a demonstrated history of working in the construction industry for "
-                                         "thirty years · Experience: Example Builders", "silent"),
+                                         "thirty years · Experience: Example Builders", "contradicted"),
                 ("Alan Abel - -- | LinkedIn", "-- · Experience: Other Construction Group", "contradicted"),   # another firm
                 ("Alan Abel - Other Residential | LinkedIn", "Experience: Other Residential", "contradicted"),
                 ("Alan Abel - Retired | LinkedIn", "Retired · Experience: Example Builders", "contradicted"),
@@ -254,7 +258,17 @@ class TeamPage(unittest.TestCase):
                 ("Alan Abel - Project Manager | LinkedIn", "", "contradicted"),
                 ("Alan Abel - Superintendent - Example Builders | LinkedIn", "", "contradicted"),
                 ("Alan Abel - Estimator - Example Builders | LinkedIn", "", "contradicted"),
-                ("Alan Abel - Software Engineer - Google | LinkedIn", "", "contradicted")):
+                ("Alan Abel - Software Engineer - Google | LinkedIn", "", "contradicted"),
+                # second review round: a role next to the firm's name, a comma headline, a long or dot-less snippet
+                ("Alan Abel - Leasing Manager at Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Leasing Manager at Example Builders · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders Leasing Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Example Builders Leasing Manager · Location: Austin", "contradicted"),
+                ("Alan Abel, Leasing Manager | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Alan has spent twelve years in our Austin office as the leasing manager "
+                                                            "for our communities · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Example Builders | LinkedIn", "Alan works at Other Residential Group in Dallas as a leasing manager now", "contradicted"),
+                ("Alan Abel - Ex-Example Builders | LinkedIn", "", "contradicted")):
             class One(Fake):
                 def request(self, method, url, **kw):
                     if "/search?" in url:

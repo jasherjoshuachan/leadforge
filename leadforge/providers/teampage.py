@@ -391,26 +391,53 @@ def role_at_firm(role, firm_name):
     return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
 
-RETIRED = re.compile(r"\b(retired|former|formerly|emeritus)\b", re.I)
+RETIRED = re.compile(r"\b(retired|former|formerly|emeritus)\b|\bex-", re.I)
+# any word that says what someone does: a part of a LinkedIn result holding one is a role, never silence
+ROLE_WORD = re.compile(r"\b(manager|engineer|broker|agent|estimator|superintendent|developer|accountant|analyst|consultant|"
+                       r"specialist|coordinator|officer|director|partner|executive|lead|leader|attorney|counsel|lawyer|"
+                       r"realtor|architect|designer|technician|administrator|supervisor|foreman|operator|investor|advisor|"
+                       r"adviser|associate|assistant|intern|recruiter|clerk|member|board|team|head|chief|vp|svp|evp|cpa|"
+                       r"sales|leasing|marketing|operations|finance|controller|treasurer|secretary|trustee|student|"
+                       r"self-employed|freelance|entrepreneur|builder|contractor|electrician|plumber|installer|teacher)\b",
+                       re.I)
+CREDENTIAL = re.compile(r"^(?:mba|pmp|cpa|ccim|sior|cpm|phd|ph\.d\.|jd|pe|esq\.?|jr\.?|sr\.?|ii|iii|iv|leed ap|cfa|cfp)$", re.I)
+LEGAL = re.compile(r"^(?:inc\.?|llc|l\.l\.c\.|ltd\.?|co\.?|corp\.?|lp|llp|pllc|pc)$", re.I)
+SNIPPET_END = re.compile(r"(?:Experience|Location|Education|Seniority|Current role)\s*:|View \S.{0,60}profile on LinkedIn", re.I)
 
 
 def _shows_no_role(title, content, firms):
-    """True only when a LinkedIn result says nothing about the person's role: every headline part after the name is empty,
-    "--" or this firm's name; the snippet's opening part (before the first "·"), when short, is too; any "Experience:" it
-    names is this firm; and nothing says retired or former. Anything else (a role of any kind, another firm) is a reading
-    that does not support the page, never silence."""
-    def blank_or_firm(x):
-        x = x.replace("...", "").replace("…", "").strip(" -–—,")
-        return not x or any(f and same_firm_name(x, f) for f in firms)
-    if RETIRED.search((title or "") + " " + (content or "")):
+    """True only when a LinkedIn result says nothing about the person's role and names no other firm: after the name the
+    headline holds only "--", this firm's name (and its legal ending) with no role word, and credentials after a comma;
+    the snippet before its first "Experience:"/"Location:"/"Education:" holds no role word and no other firm; every
+    "Experience:" names this firm; nothing says retired, former or ex-. Anything else is a reading that does not support
+    the page, never silence (two code-review rounds on leadforge #20)."""
+    def firm_only(x):
+        x = x.replace("...", "").replace("…", "").strip(" -–—,·")
+        if not x or x == "--":
+            return True
+        if ROLE_WORD.search(x) or TITLE.search(x) or ROLE_NOT_TOP.search(x) or re.search(r"\s(?:at|@)\s", " " + x + " "):
+            return False
+        pieces = [y.strip() for y in x.split(",") if y.strip()]
+        return any(f and same_firm_name(pieces[0], f) for f in firms) and all(LEGAL.match(y) for y in pieces[1:])
+    text = (title or "") + " " + (content or "")
+    if RETIRED.search(text):
         return False
     t = re.sub(r"\s*[|\-–—]\s*LinkedIn.*$", "", title or "", flags=re.I)
-    if not all(blank_or_firm(x) for x in re.split(r"\s+[-–—|]\s+", t)[1:]):
+    parts = re.split(r"\s+[-–—|]\s+", t)
+    name, rest = parts[0], parts[1:]
+    if "," in name and not all(CREDENTIAL.match(y.strip()) for y in name.split(",")[1:] if y.strip()):
+        return False                                     # "Name, Leasing Manager"
+    if not all(firm_only(x) for x in rest):
         return False
-    head = re.split(r"\s+·\s+|·", content or "")[0].strip()
-    if head and not head.lower().startswith(("experience:", "view ")) and len(head) <= 60 and not blank_or_firm(head):
-        return False
-    return all(blank_or_firm(x) for x in re.findall(r"Experience:\s*([^·|\n]+?)\s*(?:·|\||$)", content or ""))
+    c = content or ""
+    head = SNIPPET_END.split(c, maxsplit=1)[0]
+    head = re.sub(r"^\s*[A-Z][a-z]{2} \d{1,2}, \d{4}\s*·", "", head)        # a dated post's date
+    for piece in re.split(r"\s+·\s+|·", head):
+        if piece.strip() and not firm_only(piece):
+            if len(piece) > 60 and not (ROLE_WORD.search(piece) or TITLE.search(piece) or ROLE_NOT_TOP.search(piece)):
+                continue                                 # a long sentence with no role word: a bio line, says nothing
+            return False
+    return all(firm_only(x) for x in re.findall(r"Experience:\s*([^·|\n]+?)\s*(?:·|\||$)", c))
 
 
 def profile_check(name, firm_name, http=None, budget=None, also=()):
