@@ -290,6 +290,29 @@ class TeamPage(unittest.TestCase):
             if kept:
                 self.assertEqual(got[0], url)
 
+    def test_press_check_refuses_another_firm_that_shares_the_short_name(self):
+        # review on leadforge #22: "Acme Property Management" is written "Acme" in running text, so what follows the firm
+        # may not be another firm word or a possessive
+        for title, kept in (("Jane Roe, CEO of Acme Realty, said", False),
+                            ("Jane Roe, founder of Acme Realty Partners", False),
+                            ("Jane Roe, chair of the Acme Foundation board", False),
+                            ("Jane Roe, President of Acme's Texas division", False),
+                            ("Onetime Acme CEO Jane Roe", False),
+                            ("Past Acme president Jane Roe", False),
+                            ("Jane Roe, President of Acme Property Management Group", False),
+                            ("Jane Roe, co-founder of Acme", True),
+                            ("Jane Roe, CEO of Acme, said on Monday", True),
+                            ("Jane Roe is the CFO at Acme Property Management based in Austin", True),
+                            ("Acme Property Management CEO Jane Roe", True),
+                            ("Acme's CEO Jane Roe", True),
+                            ("Jane Roe is president at Acme. The company", True)):
+            class OnePage(Fake):
+                def request(self, method, url, **kw):
+                    return {"results": [{"url": "https://news.test/a", "title": title_, "content": ""}]}
+            title_ = title
+            got = teampage.press_check("Jane Roe", ["Acme Property Management"], ("acme.test",), http=OnePage())
+            self.assertEqual(bool(got), kept, title)
+
     def test_press_firm_is_written_to_its_last_distinctive_word(self):
         self.assertEqual(teampage._press_firm("Acme Property Management"), "acme")
         self.assertEqual(teampage._press_firm("Property Bridges Group"), "property bridges")

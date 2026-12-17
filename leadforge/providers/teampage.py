@@ -547,10 +547,22 @@ def profile_check(name, firm_name, http=None, budget=None, also=()):
 # phrase: the "press" tier's second confirmation for a leader whose LinkedIn result disagrees with the firm's own page.
 # Never LinkedIn (that check already spoke), the firm's own site (not independent) or a social account the firm posts to.
 PRESS_SKIP_HOSTS = ("linkedin.com", "facebook.com", "instagram.com", "twitter.com", "x.com", "youtube.com", "tiktok.com")
-_PRESS_TITLE = TITLE.pattern[len(r"\b("):-len(r")\b")]      # the top titles, without the outer group
+# the top titles without the outer group; "co-founder" is "co founder" once punctuation is a space
+_PRESS_TITLE = TITLE.pattern[len(r"\b("):-len(r")\b")].replace("co-?founder", "co ?founder")
 PRESS_TITLE = rf"(?:{_PRESS_TITLE})(?: (?:and|&) (?:{_PRESS_TITLE}))?"
 PRESS_JOIN = r"(?:(?:is |was |has been )?(?:named |appointed |promoted to )|is |serves as )?(?:the |our |its )?(?:new )?"
-PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|interim|acting|division|regional)\W*$")
+PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|onetime|one time|past|interim|acting|division|"
+                          r"regional)\W*$")
+# what may not follow the firm's name: another firm word ("CEO of Acme Realty" is not Acme Property Management) or a
+# possessive ("President of Acme's Texas division")
+# (a legal ending, "Acme Inc.", is still this firm's name)
+PRESS_FIRM_WORDS = (GENERIC_FIRM_WORDS - FIRM_SUFFIXES - {"a", "and", "of", "ltd", "lp"}) | ({
+    "realty", "realtors", "homes", "home", "capital", "foundation", "ventures", "investments", "investment", "builders",
+    "building", "development", "developers", "construction", "residential", "communities", "community", "living",
+    "advisors", "advisers", "fund", "funds", "trust", "bank", "financial", "international", "global", "usa", "america",
+    "brands", "industries", "enterprises", "solutions", "systems", "technologies", "labs", "media", "health", "energy",
+    "mechanical", "plumbing", "heating", "air", "hvac", "electric", "roofing", "commercial", "apartments", "hospitality",
+    "hotels", "resorts", "insurance", "mortgage", "lending", "title", "law", "legal", "s"})
 
 
 def _press_norm(text):
@@ -558,10 +570,14 @@ def _press_norm(text):
     return " ".join(re.sub(r"[^a-z0-9&]+", " ", html.unescape(text or "").lower().replace("’s", " s").replace("'s", " s")).split())
 
 
+def _press_words(firm_name):
+    return [w for w in _press_norm(firm_name).split() if w not in FIRM_SUFFIXES]
+
+
 def _press_firm(firm_name):
     """The firm as it is written in running text: its words up to the last distinctive one ("Acme Property Management" ->
     "acme"; "Property Bridges Group" -> "property bridges"); a firm named only with filler words keeps its whole name."""
-    words = [w for w in _press_norm(firm_name).split() if w not in FIRM_SUFFIXES]
+    words = _press_words(firm_name)
     keep = [i for i, w in enumerate(words) if w in _distinct(firm_name)]
     if not keep:
         return " ".join(words)
@@ -575,9 +591,11 @@ def press_check(name, firm_names, own_hosts=(), http=None, budget=None):
     """One SearXNG search for a third-party page naming this person with a top title AT this firm, in one phrase -> (url,
     phrase) or None. Accepted: "<name> [is|was named|serves as] [the] <top title> [of|at|for] <firm>" and "<firm>['s] <top
     title> <name>", where nothing but those joining words stands between them (so "vice president", "regional president"
-    or "former CEO" never match) and the firm is written out to its last distinctive word."""
+    or "former CEO" never match) and the firm is written out to its last distinctive word or in full. What follows the firm
+    may not be another firm word or a possessive ("CEO of Acme Realty", "President of Acme's Texas division")."""
     parts = [w for w in _press_norm(name).split() if len(w) > 1]
-    firms = [f for f in dict.fromkeys(_press_firm(x) for x in firm_names if x) if f]
+    firms = [f for x in firm_names if x for f in (" ".join(_press_words(x)), _press_firm(x)) if f]
+    firms = sorted(set(firms), key=len, reverse=True)               # the full name first, so "Acme Homes Group" is not cut
     if len(parts) < 2 or not firms:
         return None
     if budget:
@@ -586,7 +604,8 @@ def press_check(name, firm_names, own_hosts=(), http=None, budget=None):
     pats = []
     for f in firms:
         fr = re.escape(f)
-        pats += [re.compile(rf"\b{nm} {PRESS_JOIN}{PRESS_TITLE} (?:of |at |for |with )?(?:the )?{fr}\b"),
+        end = rf"\b(?! (?:{'|'.join(sorted(map(re.escape, PRESS_FIRM_WORDS)))})\b)"   # nothing firm-like after the firm
+        pats += [re.compile(rf"\b{nm} {PRESS_JOIN}{PRESS_TITLE} (?:of |at |for |with )?(?:the )?{fr}{end}"),
                  re.compile(rf"\b{fr} (?:s )?{PRESS_TITLE} {nm}\b")]
     r = searxng.search(f'"{name}" "{firm_names[0]}"', http) or {}
     for it in r.get("results", []):
