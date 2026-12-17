@@ -371,7 +371,7 @@ def _run(profile, out_dir, http, log):
                     if vetted:
                         break
                 for p in vetted:
-                    p.domain = f.domain
+                    p.domain = p.domain or f.domain   # a provider that found the firm's current site (it moved) says so
                     p.linkedin = re.sub(r"^https?://[a-z]{2,3}\.linkedin\.com", "https://www.linkedin.com", p.linkedin.rstrip("/"))
                     p.title = _title(p.title)
                     p.evidence = " ".join(p.evidence.split())[:400]
@@ -386,7 +386,7 @@ def _run(profile, out_dir, http, log):
                         funnel["owners_confirmed"] = funnel.get("owners_confirmed", 0) + 1
                     nm = split_name(p.name)
                     if finders and nm:
-                        _email(row, nm, f.domain, finders, verifiers, capped, call)
+                        _email(row, nm, p.domain, finders, verifiers, capped, call)
                     w.writerow(row)
                     fh.flush()
                     n += 1
