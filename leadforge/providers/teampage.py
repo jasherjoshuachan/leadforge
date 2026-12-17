@@ -391,11 +391,15 @@ def role_at_firm(role, firm_name):
     return m.group(1).strip(), same_firm_name(m.group(2), firm_name)
 
 
+RETIRED = re.compile(r"\b(retired|former|formerly|emeritus)\b", re.I)
+
+
 def profile_check(name, firm_name, http=None, budget=None, also=()):
     """One SearXNG search for this person's public LinkedIn profile -> (status, link, role, text). status is "confirmed" (the
     result names the person AND the person's own role there, profile_role, is a top title at this firm with no lower word in
-    it), "contradicted" (their profile is there but does not confirm that), "none" (the search answered and no result is
-    this person's profile) or "failed" (every search engine behind SearXNG failed, so nothing was checked). The page's
+    it), "contradicted" (their profile shows another role, a role at another firm, or says retired or former), "silent"
+    (the result names the person but shows no role at all: a "Name - Company" headline or a namesake), "none" (the search
+    answered and no result is this person's profile) or "failed" (every search engine behind SearXNG failed). The page's
     name-title pairing is a layout guess; this is the independent check that drops a mispaired vice president or manager."""
     if budget:
         budget.spend(searxng.NAME, 1, "profile " + name)
@@ -410,9 +414,14 @@ def profile_check(name, firm_name, http=None, budget=None, also=()):
         for other in also:                       # the firm's other name (the parent company its site moved to)
             if not same_firm:
                 role, same_firm = role_at_firm(found_role, other)
+        text = (it.get("title") or "") + " | " + (it.get("content") or "")
         if top_role(role) and same_firm:
-            return "confirmed", link, role, (it.get("title") or "") + " | " + (it.get("content") or "")
-        return "contradicted", "", "", ""        # this person's profile, but it does not confirm a top title
+            return "confirmed", link, role, text
+        if not TITLE.search(found_role) and not ROLE_NOT_TOP.search(found_role) and not RETIRED.search(text):
+            # the result shows no role at all ("Name - Acme Homes", a namesake, "Experience: Acme Homes"): it neither
+            # confirms nor contradicts the page (M-PR95 benchmark: 30 of 34 such leaders were right)
+            return "silent", link, "", text
+        return "contradicted", "", "", ""        # this person's profile shows another role, another firm, or retired
     if not r.get("results") and r.get("unresponsive_engines"):
         return "failed", "", "", ""
     return "none", "", "", ""
@@ -480,9 +489,9 @@ def site_people(http, budget, domain, info=None):
 
 def people(firm_name, titles=None, http=None, budget=None, domain=""):
     """Decision-makers named on the firm's own site. Each goes out with a LinkedIn profile when one confirms the top title.
-    One the profile search finds no profile for at all still goes out, as the "site" tier (M-PR96): the firm's own
+    One the profile search finds no profile for, or only a result showing no role, still goes out, as the "site" tier (M-PR96): the firm's own
     leadership page is the evidence, linkedin is empty and extra["tier"] is "site", after every profile-confirmed person.
-    A profile that contradicts the page (another role, another firm) still drops the person; so does a search that failed,
+    A profile that contradicts the page (another role, another firm, retired) still drops the person; so does a failed search,
     and so does a site that moved to a host whose own name could not be read."""
     if not domain:
         return []
@@ -510,11 +519,14 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
             # the title that goes out is the one the person's own profile shows; the page's (a layout guess) is only evidence
             out.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=role, linkedin=link, source=NAME,
                               evidence=f"{n} - {role} - {firm_out} (profile; team page {where[n]} reads: {t}{moved}) | {snippet}"[:500]))
-        elif status == "none" and own_site:
+        elif status in ("none", "silent") and own_site:
+            # the title is the page's; a profile that shows no role is kept only as evidence (its link stays out of the
+            # linkedin column: it confirms no title, and may be a namesake)
             page_role = role_at_firm(t, firm_out)[0] or role_at_firm(t, firm_name)[0] or t
+            seen = f"LinkedIn result {link} shows no role" if status == "silent" else "no LinkedIn profile found"
             if top_role(page_role):
                 site.append(Person(name=n, firm=firm_out, domain=info.get("moved_to", ""), title=page_role, linkedin="",
                                    source=NAME, extra={"tier": "site"},
-                                   evidence=f"{n} - {page_role} - {firm_out} (site only: no LinkedIn profile found; "
-                                            f"team page {where[n]} reads: {t}{moved})"[:500]))
+                                   evidence=(f"{n} - {page_role} - {firm_out} (site only: {seen}; "
+                                            f"team page {where[n]} reads: {t}{moved})" + (f" | {snippet}" if snippet else ""))[:500]))
     return out + site

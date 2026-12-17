@@ -234,6 +234,34 @@ class TeamPage(unittest.TestCase):
                 return super().request(method, url, **kw)
         self.assertEqual(teampage.people("Example Builders", http=Contradicts(pages=SITE), domain="example-builders.test"), [])
 
+    def test_a_result_showing_no_role_neither_confirms_nor_contradicts(self):
+        # "Name - Company | LinkedIn" or a namesake with no role: the page's title goes out as the site tier, the result's
+        # link stays out of the linkedin column; a real other role or "Retired" still drops the person
+        for title, content, status in (
+                ("Alan Abel - Example Builders | LinkedIn", "Experience: Example Builders · Location: Austin", "silent"),
+                ("Alan Abel - -- | LinkedIn", "-- · Experience: Other Construction Group", "silent"),
+                ("Alan Abel - Retired | LinkedIn", "Retired · Experience: Example Builders", "contradicted"),
+                ("Alan Abel - Leasing Manager - Example Builders | LinkedIn", "", "contradicted"),
+                ("Alan Abel - Owner, Other Investment Group | LinkedIn", "", "contradicted")):
+            class One(Fake):
+                def request(self, method, url, **kw):
+                    if "/search?" in url:
+                        return {"results": [{"url": "https://www.linkedin.com/in/alan-abel", "title": title, "content": content}]}
+                    return super().request(method, url, **kw)
+            self.assertEqual(teampage.profile_check("Alan Abel", "Example Builders", http=One())[0], status, title)
+            self.assertEqual(teampage.linkedin_for("Alan Abel", "Example Builders", http=One()), ("", "", ""), title)
+
+        class Silent(Fake):
+            def request(self, method, url, **kw):
+                if "/search?" in url:
+                    name = "Jane Q. Roe" if "Jane" in url else ("John Doe" if "John" in url else "Sam Poe")
+                    return {"results": [{"url": "https://www.linkedin.com/in/p", "title": f"{name} - Example Builders | LinkedIn"}]}
+                return super().request(method, url, **kw)
+        out = teampage.people("Example Builders", http=Silent(pages=SITE), domain="example-builders.test")
+        self.assertEqual([(p.name, p.title, p.linkedin) for p in out],
+                         [("Jane Q. Roe", "President & CEO", ""), ("John Doe", "Founder", ""), ("Sam Poe", "Chief Financial Officer", "")])
+        self.assertIn("LinkedIn result https://www.linkedin.com/in/p shows no role", out[0].evidence)
+
     def test_a_failed_search_checks_nothing_so_ships_nobody(self):
         class EnginesDown(Fake):
             def request(self, method, url, **kw):
