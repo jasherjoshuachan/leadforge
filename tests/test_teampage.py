@@ -319,7 +319,17 @@ class TeamPage(unittest.TestCase):
                             ("Jane Roe, who was CEO of Acme until she retired", False),
                             ("Jane Roe, CEO of Acme. She joined in 2010", True),
                             ("Jane Roe, CEO of Acme Property Management Inc.", True),
-                            ("Acme CEO Jane Roe said", True), ("Jane Q. Roe | President, Acme Property Management", True)):
+                            ("Acme CEO Jane Roe said", True), ("Jane Q. Roe | President, Acme Property Management", True),
+                            # third review on #22: a legal ending past a break, dated or "at the time" roles, joined names
+                            ("Jane Roe, CEO of Acme, Inc.", False), ("Jane Roe, President, Acme, LLC", False),
+                            ("Jane Roe, CEO of Acme Property Management, Inc.", True),
+                            ("Jane Roe, CEO of Acme\u2013Realty", False), ("Jane Roe, CEO of Acme/Beta Realty", False),
+                            ("Jane Roe, CEO of Acme (2010\u201319)", False), ("Jane Roe, CEO of Acme at the time, said", False),
+                            ("Acme CEO Jane Roe, who stepped down in 2019", False), ("Jane Roe, CEO of Acme, retired in 2019", False),
+                            ("New Acme CEO Jane Roe", False), ("Pacific/Acme CEO Jane Roe", False),
+                            ("Pacific and Acme CEO Jane Roe", False), ("Jane Roe, CEO of Acme and Sons", False),
+                            ("Mary-Jane Roe, CEO of Acme", False), ("Jane Roe-Smith, CEO of Acme", False),
+                            ("Jane Roe was named CEO of Acme in 2005", True)):
             class OnePage(Fake):
                 def request(self, method, url, **kw):
                     return {"results": [{"url": "https://news.test/a", "title": title_, "content": ""}]}

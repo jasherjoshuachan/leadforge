@@ -547,8 +547,8 @@ def profile_check(name, firm_name, http=None, budget=None, also=()):
 # phrase: the "press" tier's second confirmation for a leader whose LinkedIn result disagrees with the firm's own page.
 # Never LinkedIn (that check already spoke), the firm's own site (not independent) or a social account the firm posts to.
 PRESS_SKIP_HOSTS = ("linkedin.com", "facebook.com", "instagram.com", "twitter.com", "x.com", "youtube.com", "tiktok.com")
-# the top titles without the outer group; "co-founder" is "co founder" once a hyphen is a space
-_PRESS_TITLE = TITLE.pattern[len(r"\b("):-len(r")\b")].replace("co-?founder", "co ?founder")
+# the top titles without the outer group; "co-founder" is "co_founder" once normalised
+_PRESS_TITLE = TITLE.pattern[len(r"\b("):-len(r")\b")].replace("co-?founder", "co_?founder")
 PRESS_TITLE = rf"(?:{_PRESS_TITLE})(?: (?:and|&) (?:{_PRESS_TITLE}))?"
 PRESS_JOIN = r"(?:(?:is |was |has been )?(?:named |appointed |promoted to )|is |serves as )?(?:the |our |its )?(?:new )?"
 PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|onetime|one time|past|founding|interim|acting|"
@@ -560,19 +560,25 @@ PRESS_BEFORE = re.compile(r"\b(former|formerly|retired|ex|late|previously|then|o
 PRESS_RIGHT = ("and", "said", "says", "who", "which", "where", "since", "in", "based", "headquartered", "has", "had", "is",
                "will", "to", "on", "at", "for", "with", "as", "a", "an", "the", "its", "his", "her", "their", "today")
 PRESS_LEGAL = ("inc", "incorporated", "llc", "l l c", "corp", "corporation", "co", "company", "ltd", "lp", "llp", "pllc", "pc")
-PRESS_LEFT = ("the", "and", "says", "said", "by", "with", "at", "from", "as", "for", "to", "new", "of")
-# a role with an end ("CEO of Acme until 2019", "Acme (2010-2019)") is a past role
-PRESS_ENDED = re.compile(r"^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |~ )?(?:19|20)\d\d\b")
+PRESS_LEFT = ("the", "says", "said", "by", "with", "at", "from", "as", "for", "to", "of")
+# a role with an end ("CEO of Acme until 2019", "Acme (2010-19)", "at the time", "stepped down in 2019") is a past role
+PRESS_ENDED = re.compile(r"^ and (?:sons|daughters|brothers|co|company|associates|partners)\b"   # "Acme and Sons": another firm
+                         r"|^(?: \S+){0,4}? (?:until|till|thru|through)\b|\b(?:19|20)\d\d (?:~ )?(?:to |through |~ )?(?:(?:19|20)\d\d|\d\d)\b"
+                         r"|^(?: ~)? at the time\b|\b(?:stepped down|step down|retired|retiring|resigned|departed|left the "
+                         r"(?:company|firm)|was succeeded|succeeded by)\b")
 
 
 def _press_norm(text):
     """Lower case words; a run of punctuation that breaks a phrase ("|", ",", ".", " - ") is one "~"; an apostrophe-s is
     " s"; a hyphen inside a word is a space: "Roe | Managing Partner, Acme's" -> "roe ~ managing partner ~ acme s"."""
-    t = html.unescape(text or "").lower().replace("’s", " s").replace("'s", " s")
-    t = re.sub(r"(?<=\w)-(?=\w)", " ", t)
+    t = re.sub(r"(?<=\w)['’]s\b", " s", html.unescape(text or "").lower())   # "Acme's" -> "acme s"
+    t = re.sub(r"(?<=\w)['’](?=\w)", "", t)                       # "O'Shea" -> "oshea": one word
+    # "co-founder", "Mary-Jane", "Acme–Realty", "Acme/Beta" stay one word ("_"), so no part of one reads as a name or a firm
+    t = re.sub(r"(?<=[a-z0-9])[-–—/](?=[a-z])|(?<=[a-z])[-–—/](?=[0-9])", "_", t)
+    t = re.sub(r"(?<=[0-9])[-–—/](?=[0-9])", " ", t)            # "2010-19" is a range of years, two words
     t = re.sub(r"\b([a-z])\.(?=\s)", r"\1", t)                  # a middle initial ("Jane Q. Roe") is no break
     t = re.sub(r"[.,;:|!?()\[\]{}/·•–—\-\"“”]+", " ~ ", t)
-    t = re.sub(r"[^a-z0-9&~ ]+", " ", t)
+    t = re.sub(r"[^a-z0-9_&~ ]+", " ", t)
     return re.sub(r"(?:~\s*)+", "~ ", " ".join(t.split())).strip()
 
 
@@ -602,7 +608,9 @@ def _press_patterns(nm, firm_name):
             continue
         fr = re.escape(f)
         words = PRESS_RIGHT + (PRESS_LEGAL if legal else ())
-        right = rf"(?=$| ~| (?:{'|'.join(map(re.escape, words))})\b)"
+        # a break may close the firm, but after the short name a legal ending past it ("Acme, Inc.") is another entity
+        brk = " ~" if legal else rf" ~(?! (?:{'|'.join(map(re.escape, PRESS_LEGAL))})\b)"
+        right = rf"(?=$|{brk}| (?:{'|'.join(map(re.escape, words))})\b)"
         out += [re.compile(rf"\b{nm}(?: ~)? {PRESS_JOIN}{PRESS_TITLE}(?: ~)? (?:of |at |for |with )?(?:the )?{fr}{right}"),
                 re.compile(rf"{left}(?:the )?{fr}(?: s)? {PRESS_TITLE} {nm}\b")]
     return out

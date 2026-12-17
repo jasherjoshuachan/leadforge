@@ -27,14 +27,14 @@ The same firms, the same day, 0 paid credits for every row.
 |---|---|---|---|---|
 | leadforge `teampage` site reader | **82** (41%) | 29 | **5** | **94%** |
 | another open-source lead crawler | 67 (34%) | 25 | 23 | 74% |
-| leadforge `teampage` as shipped (LinkedIn-confirmed + press tier + site tier) | 59 (30%) | 26 | 3 | 95% |
+| leadforge `teampage` as shipped (LinkedIn-confirmed + press tier + site tier) | 57 (29%) | 26 | 3 | 95% |
 | leadforge `teampage` 17 Dec (LinkedIn-confirmed + site tier) | 38 (19%) | 22 | 2 | 95% |
 | that crawler + leadforge's LinkedIn check | 32 (16%) | 19 | 4 | 89% |
 | leadforge `teampage` before the site tier (LinkedIn-confirmed only) | 31 (16%) | 20 | 2 | 94% |
 | leadforge `searxng` people search + engine vetting | 18 (9%) | 16 | 33 | 35% |
 
 By segment (site reader vs the other crawler): developers 40 vs 28 of 75, HVAC 7 vs 3 of 26, real estate 35 vs 36 of
-97, the one segment where the other crawler still finds more. teampage as shipped: developers 27 (0 wrong), HVAC 5
+97, the one segment where the other crawler still finds more. teampage as shipped: developers 25 (0 wrong), HVAC 5
 (0 wrong), real estate 27 (3 wrong). Of the 9 real estate leaders the other crawler finds and it does not, 8 are read
 from their own pages and dropped at the LinkedIn check (a result naming another firm, a namesake or a slogan headline,
 with no third-party page to settle it) and 1 is on a site that refuses automated visitors, a headless browser included.
