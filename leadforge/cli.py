@@ -3,6 +3,7 @@
   leadforge providers                         which services have keys set, and their balances
   leadforge run PROFILE.json OUT_DIR          firms -> people -> rows (CSV) under the profile's caps
   leadforge bakeoff PEOPLE.csv OUT_DIR --finders a,b --verifiers c,d [--cap N]
+  leadforge bench TRUTH.json ARM.json... [--segment S] [--pool]   scoreboard of people sources against a hand-checked key
   leadforge demo OUT_DIR                      the whole pipeline on built-in sample data, no keys, no network
   leadforge records download SOURCE DATA_DIR  fetch a public-record file (form5500, osha300a, cslb, tdlr)
   leadforge records refresh DATA_DIR [--sources cslb,tdlr,txentity] [--max-age-days 7] [--force]   weekly cache of the licence files
@@ -126,6 +127,11 @@ def cmd_records_firms(a):
     print(json.dumps({"firms": len(firms), "with_website": found, "file": a.out}, indent=1))
 
 
+def cmd_bench(a):
+    from . import bench
+    return bench.main([a.truth, *a.arms] + (["--segment", a.segment] if a.segment else []) + (["--pool"] if a.pool else []))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="leadforge")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -134,6 +140,8 @@ def main(argv=None):
     b = sub.add_parser("bakeoff"); b.add_argument("people"); b.add_argument("out")
     b.add_argument("--finders", default=""); b.add_argument("--verifiers", default=""); b.add_argument("--cap", type=float, required=True, help="calls allowed per service in this bake-off")
     b.set_defaults(fn=cmd_bakeoff)
+    be = sub.add_parser("bench"); be.add_argument("truth"); be.add_argument("arms", nargs="+")
+    be.add_argument("--segment", default=None); be.add_argument("--pool", action="store_true"); be.set_defaults(fn=cmd_bench)
     d = sub.add_parser("demo"); d.add_argument("out"); d.set_defaults(fn=cmd_demo)
     rec = sub.add_parser("records").add_subparsers(dest="what", required=True)
     rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr", "txentity"]); rd.add_argument("data_dir")
