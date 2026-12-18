@@ -190,8 +190,13 @@ robots.txt respected, standard library only) for names printed next to a top tit
 SearXNG for a LinkedIn profile that names the person and whose own role (title middle or the snippet's "Role at
 Company") is a top title at this firm; that role becomes the row's title. It needs caps for `teampage` (pages read) and `searxng` (lookups),
 and goes last in a people chain: `["searxng", "teampage"]`. Measured 12 Dec 2026 on 22 real-estate firms where the
-search found nobody: it found a confirmed top person (CEO, founder, managing partner) at 4, each one checked by hand as right. Pages drawn by JavaScript are not read: on the 100-firm board (18 Dec 2026), a headless
-Chromium re-read of the 70 sites where the reader found no leader found 0 more, so no browser is needed.
+search found nobody: it found a confirmed top person (CEO, founder, managing partner) at 4, each one checked by hand as right. Pages drawn by JavaScript can be read
+in a headless browser (`leadforge.render`, optional): with `LEADFORGE_RENDER=1` and Playwright installed (`pip install playwright &&
+python -m playwright install chromium`), a site whose plain pages show no leader is read again after its scripts ran, the home page
+and up to 6 team pages, robots rules obeyed, leadforge's own user agent, the firm's own host only, every page charged to the
+`teampage` cap. A site that refused the plain reader on any page (401, 403, 429, 503 and the like) is not opened in the browser, a bot wall is never worked around, and a page's scripts may not reach this machine or a private network. Without
+Playwright nothing changes. On the 100-firm board (18 Dec 2026) the browser read 100 more pages and found 0 more leaders (59 right,
+3 wrong either way), so it is a safety net for sites that draw their team in the browser, not a source of today's numbers.
 `patterns` is a free email finder: it tries the usual address shapes for a person (first.last, flast, first, firstlast; at most
 4 tries) through `smtpcheck` and returns one only when smtpcheck calls it deliverable. A catch-all, blocked or unreachable domain
 ends the tries at once, because nothing can be told apart there. Put it first, before a paid finder; it needs the `smtpcheck`
