@@ -15,6 +15,7 @@ NAME = "minelead"
 CAPABILITIES = ("email_find",)
 API = "https://api.minelead.io/v1/find/"
 GAP_S = 31                                          # the free plan: one request every 30 seconds
+MAX_WAIT_S = 65                                     # a longer "wait" answer is not waited out: it is raised as 429
 _last = [0.0]
 
 
@@ -36,8 +37,10 @@ def find_email(first, last, domain, http=None, budget=None, sleep=time.sleep, cl
         r = _call(http, first, last, domain, sleep, clock)
         if str(r.get("status") or "").lower() == "error" and "wait" in str(r.get("message") or "").lower():
             m = re.search(r"(\d+)\s*second", str(r.get("message")))
-            sleep(int(m.group(1)) + 1 if m else GAP_S)
-            r = _call(http, first, last, domain, sleep, clock)
+            wait = int(m.group(1)) + 1 if m else GAP_S
+            if wait <= MAX_WAIT_S:
+                sleep(wait)
+                r = _call(http, first, last, domain, sleep, clock)
     except HTTPError as e:
         if e.status == 404:
             return EmailFind(None, None, "not_found", NAME, 0, "404")

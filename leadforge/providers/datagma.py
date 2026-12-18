@@ -28,7 +28,8 @@ def find_email(first, last, domain, http=None, budget=None):
     e, st = (d.get("email") or "").strip(), str(d.get("status") or "")
     if not e or "@" not in e or "*" in e:
         return EmailFind(None, None, "not_found", NAME, 0, st or "no email")
-    used = int(d.get("creditBurn") or 1) if str(d.get("creditBurn") or "1").isdigit() else 1
+    burn = str(d.get("creditBurn") if d.get("creditBurn") is not None else "1").strip()
+    used = int(burn) if burn.isdigit() else 1
     if d.get("cachAll") or d.get("catchAll"):
         return EmailFind(e, 0.5, "found", NAME, used, f"{st}/catch-all")
     if st.lower() == "valid" or d.get("smtpCheck"):
