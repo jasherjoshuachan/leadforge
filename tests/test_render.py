@@ -120,6 +120,20 @@ class Switch(unittest.TestCase):
         for u in ("https://acme.example/team", "https://93.184.216.34/"):
             self.assertFalse(render._local(u), u)
 
+    def test_every_live_socket_is_closed(self):
+        ctx = mock.MagicMock()
+        pw = mock.MagicMock()
+        pw.chromium.launch.return_value.new_context.return_value = ctx
+        api = mock.MagicMock()
+        api.sync_playwright.return_value.start.return_value = pw
+        with mock.patch.dict("sys.modules", {"playwright": mock.MagicMock(), "playwright.sync_api": api}):
+            render.Renderer()._start()
+        match, handler = ctx.route_web_socket.call_args[0]
+        self.assertTrue(match("ws://127.0.0.1:9/") and match("wss://acme.example/live"))
+        ws = mock.MagicMock()
+        handler(ws)
+        ws.close.assert_called_once()
+
     def test_a_browser_that_failed_to_start_is_not_started_again(self):
         r = render.Renderer()
         with mock.patch.object(render.Renderer, "_start", side_effect=RuntimeError("no chromium")) as start:
