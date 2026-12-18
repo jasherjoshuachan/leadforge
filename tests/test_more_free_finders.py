@@ -188,6 +188,19 @@ class LiveShapes(unittest.TestCase):
             minelead.find_email("A", "B", "example.com", http=AlwaysWait(), sleep=sleep, clock=clock)
 
     @mock.patch.dict(os.environ, ENV)
+    def test_minelead_never_waits_out_a_long_wait_answer(self):
+        slept = []
+        h = FakeHTTP({"status": "error", "message": "You need to wait 3600 seconds before making another request"})
+        with self.assertRaises(HTTPError):
+            minelead.find_email("A", "B", "example.com", http=h, sleep=slept.append, clock=lambda: 10 ** 6)
+        self.assertEqual((len(h.calls), [x for x in slept if x > 60]), (1, []))
+
+    @mock.patch.dict(os.environ, ENV)
+    def test_datagma_numeric_zero_credit_burn(self):
+        e = datagma.find_email("A", "B", "example.com", http=FakeHTTP({"email": "a@example.com", "status": "Valid", "creditBurn": 0}))
+        self.assertEqual(e.credits, 0)
+
+    @mock.patch.dict(os.environ, ENV)
     def test_lusha_compliance_restricted_is_a_free_not_found(self):
         e = lusha.find_email("A", "B", "example.com", http=FakeHTTP({"results": [{"clientReferenceId": "1", "error": {
             "code": "COMPLIANCE_RESTRICTED", "message": "Contact is restricted due to compliance rules"}}],
