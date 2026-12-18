@@ -240,11 +240,15 @@ ended in a usable result. Sample sizes are small; run your own bake-off before t
 | patterns (own) | builds first.last, flast, first, firstlast and asks `smtpcheck` | accepted only when smtpcheck says deliverable | no credits, only the checker's own limits; stops at a catch-all or blocked domain | free first step: `["patterns", "hunter", ...]` |
 | Prospeo | 2 / 5 (second test) | 2 | 0 | free plan 100 credits a month, API 50 a day; a credit only when found (`NO_MATCH` is free) | free plan, after `patterns` |
 | GetProspect | 3 / 5 (second test) | 3 | 0 | free plan 50 a month; a credit only for a valid find; found one address on the firm's second mail domain; slow (up to ~100 s) | free plan, after Prospeo |
+| Datagma | not tested yet | | | free plan with API (pricing page: 100 credits a month); 0 credits when nothing verified; catch-all finds come back as low-confidence guesses; key in the `apiId` query | wired, off until `DATAGMA_API_KEY` is set |
+| Lusha | not tested yet | | | free plan 40 credits a month, API with strict rate limits; v3 `contacts/search-and-enrich` (v2 stopped 30 Nov 2026); 2 credits a lookup (search + email), so its cap is in credits; work addresses only | wired, off until `LUSHA_API_KEY` is set |
+| Minelead | not tested yet | | | free plan 25 credits a month with API; 1 credit a lookup; the finder's response fields are not published, so the reader is tolerant until the first live test | wired, off until `MINELEAD_API_KEY` is set |
 
 Second test (17 Dec 2026): 5 people at 5 firms the first chain missed (two Mimecast or Proofpoint domains that refuse
 the checker, one firm that mails from a second domain). Prospeo and GetProspect together found 3 of 5; every find was
 confirmed by `smtpcheck`, by a public copy of the address, or by both finders giving the same address. Both send the key in a header (`PROSPEO_API_KEY`,
-`GETPROSPECT_API_KEY`).
+`GETPROSPECT_API_KEY`). Datagma, Lusha and Minelead (`DATAGMA_API_KEY`, `LUSHA_API_KEY`, `MINELEAD_API_KEY`) are built and tested with
+a fake HTTP only; each needs a sign-up (phone or CAPTCHA) before a live test.
 
 **Work email: verifiers** (18 real addresses + 2 made-up mailboxes as controls)
 

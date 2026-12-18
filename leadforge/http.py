@@ -17,7 +17,7 @@ class HTTPError(Exception):
 
 def redact(url):
     p = urllib.parse.urlsplit(url)
-    q = [(k, "***" if any(s in k.lower() for s in ("key", "token", "secret")) else v) for k, v in urllib.parse.parse_qsl(p.query)]
+    q = [(k, "***" if any(s in k.lower() for s in ("key", "token", "secret", "apiid")) else v) for k, v in urllib.parse.parse_qsl(p.query)]
     return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path, urllib.parse.urlencode(q), ""))
 
 
