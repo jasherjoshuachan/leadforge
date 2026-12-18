@@ -185,6 +185,10 @@ more definite on 5, refused by a blocklist on 19.
 20 real-estate firms against serpapi (Google): it found a decision-maker at 8 firms where serpapi found one at 13, and
 8 usable leads against 19 (2 per firm). Google, DuckDuckGo, Brave and Qwant blocked a home connection at once; Bing and
 Yahoo answered. Use it as a first pass in front of serpapi, not instead of it.
+`exa` (`EXA_API_KEY`) asks Exa's people index for the firm's name and domain plus the titles you want; only roles with no end
+date are kept, and the evidence is `Name - Title at Company | Current role: Title at Company`, so the same vetting reads it.
+Exa's 402 (the month's credit used up) stops it for the rest of the run like a cap. A good place in a chain is after the free
+searches and before the paid ones: `["searxng", "teampage", "exa", "serpapi"]`.
 `teampage` reads the firm's own website (home page plus up to 6 team, leadership or about pages on the same site,
 robots.txt respected, standard library only) for names printed next to a top title, then looks each one up once on
 SearXNG for a LinkedIn profile that names the person and whose own role (title middle or the snippet's "Role at
@@ -227,6 +231,7 @@ ended in a usable result. Sample sizes are small; run your own bake-off before t
 | SerpApi | Google search of public LinkedIn profiles | ~0.9 vetted leads per search; best titles in results | core |
 | Tavily | LinkedIn-restricted search with role text | ~0.75 vetted leads per search; name collisions need exact matching | core |
 | Firecrawl | read a firm's leadership page | 15 credits, 1 extra lead | trial |
+| Exa (`exa`, category people) | people search with each person's current title and employer | 19 Dec 2026, 5 known leaders at 4 firms: found 4 with the right title; about 8 in 10 results were at the searched firm. Free plan: $10 of credit a month, no card (about 1,400 searches) | core |
 
 **Work email: finders** (12 people, the same for every finder; "deliverable" = majority of 3 verifiers)
 
