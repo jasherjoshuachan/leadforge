@@ -52,6 +52,9 @@ class Renderer:
         self._ctx = self._browser.new_context(user_agent=UA, accept_downloads=False, java_script_enabled=True)
         self._ctx.route("**/*", lambda route: route.abort() if route.request.resource_type in SKIP_TYPES
                         or _local(route.request.url) else route.continue_())
+        # live sockets are never needed to draw a team page, and the route above does not see them: all are closed, so a
+        # page's scripts cannot reach this machine or a private network that way either
+        self._ctx.route_web_socket(lambda url: True, lambda ws: ws.close())
 
     def render(self, url):
         if self.broken or urllib.parse.urlsplit(url).scheme not in ("http", "https") or _local(url):
