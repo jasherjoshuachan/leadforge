@@ -26,7 +26,8 @@ KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng
         "firecrawl": ("FIRECRAWL_API_KEY",), "snov": ("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET"), "skrapp": ("SKRAPP_API_KEY",),
         "tomba": ("TOMBA_API_KEY", "TOMBA_SECRET"), "icypeas": ("ICYPEAS_API_KEY",), "kickbox": ("KICKBOX_API_KEY",),
         "emailable": ("EMAILABLE_API_KEY",), "quickemailverification": ("QUICKEMAILVERIFICATION_API_KEY",),
-        "prospeo": ("PROSPEO_API_KEY",), "getprospect": ("GETPROSPECT_API_KEY",)}
+        "prospeo": ("PROSPEO_API_KEY",), "getprospect": ("GETPROSPECT_API_KEY",),
+        "datagma": ("DATAGMA_API_KEY",), "lusha": ("LUSHA_API_KEY",), "minelead": ("MINELEAD_API_KEY",)}
 
 
 class ProfileError(Exception):
