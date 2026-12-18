@@ -22,7 +22,7 @@ def _query(firm_name, titles, domain):
 
 
 def _current(work):
-    """Roles with no end date, newest first: [(title, company)]."""
+    """Roles with no end date, in Exa's order: [(title, company)]."""
     out = []
     for w in work or []:
         if (w.get("dates") or {}).get("to"):
@@ -31,6 +31,20 @@ def _current(work):
         if title and company:
             out.append((title, company))
     return out
+
+
+def _key(s):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).replace(" the ", " ").split()).removeprefix("the ")
+
+
+def _pick(roles, firm_name):
+    """The current role at the searched firm when there is one (a board seat elsewhere is often listed first), else the first."""
+    f = _key(firm_name)
+    for title, company in roles:
+        c = _key(company)
+        if c and f and (c == f or c in f or f in c):
+            return title, company
+    return roles[0]
 
 
 def people(firm_name, titles=None, domain="", http=None, budget=None):
@@ -53,7 +67,8 @@ def people(firm_name, titles=None, domain="", http=None, budget=None):
         roles = _current(props.get("workHistory"))
         if not name or not roles:
             continue                                  # no current role: nothing to vet the title against
-        title, company = roles[0]
+        title, company = _pick(roles, firm_name)
+        roles = [(title, company)] + [r for r in roles if r != (title, company)]
         loc = props.get("location") or ""
         ev = f"{name} - {title} at {company} | Current role: {title} at {company}"
         if len(roles) > 1:

@@ -50,6 +50,16 @@ class ExaPeople(unittest.TestCase):
         self.assertNotIn("Old Co", p.evidence)
         self.assertEqual(p.linkedin, "https://linkedin.com/in/x-1")
 
+    def test_two_current_roles_keeps_the_one_at_the_searched_firm(self):
+        h = FakeHTTP({"results": [person("Pat Doe", [("Board Member", "City Bank", None), ("CEO", "The Acme Homes", None)])]})
+        [p] = exa.people("Acme Homes", http=h)
+        self.assertEqual(p.title, "CEO")
+        self.assertTrue(p.evidence.startswith("Pat Doe - CEO at The Acme Homes | Current role: CEO at The Acme Homes | Also: Board Member at City Bank"))
+
+    def test_result_without_a_person_entity_is_skipped(self):
+        h = FakeHTTP({"results": [{"title": "Some page", "url": "https://example.org"}]})
+        self.assertEqual(exa.people("Acme Homes", http=h), [])
+
     def test_person_with_no_current_role_is_skipped(self):
         h = FakeHTTP({"results": [person("Lee Roe", [("CEO", "Acme Homes", "2019-01-01")])]})
         self.assertEqual(exa.people("Acme Homes", http=h), [])
