@@ -15,14 +15,17 @@ ACTIVITY = "Plumbing/Heating & A/C Contractors"
 
 
 def download(data_dir):
-    z = f"{data_dir}/iaccr/rows.zip"
-    _files.fetch(URL, z)
-    got = _files.unzip_csv(z, r"\.csv$")
-    dest = f"{data_dir}/iaccr/ia_contractors.csv"
-    os.replace(got, dest)
-    os.remove(z)
-    if not any(r.get("primary_activity") == ACTIVITY for r in _files.rows(dest, encoding="utf-8")):
-        raise _files.DownloadError(f"{URL}: no '{ACTIVITY}' rows (the dataset may have changed)")
+    z, dest, got = f"{data_dir}/iaccr/rows.zip", f"{data_dir}/iaccr/ia_contractors.csv", None
+    try:                                           # checked before it replaces the file in use: a bad copy never looks fresh
+        _files.fetch(URL, z)
+        got = _files.unzip_csv(z, r"\.csv$")
+        if not any(r.get("primary_activity") == ACTIVITY for r in _files.rows(got, encoding="utf-8")):
+            raise _files.DownloadError(f"{URL}: no '{ACTIVITY}' rows (the dataset may have changed)")
+        os.replace(got, dest)
+    finally:
+        for f in (z, got):
+            if f and os.path.exists(f):
+                os.remove(f)
     return dest
 
 

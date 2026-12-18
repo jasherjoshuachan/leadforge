@@ -1,5 +1,6 @@
 """Socrata open-data downloads (data.oregon.gov, data.ct.gov): one CSV query with a row limit, refused when the limit is reached
 (the file may be cut)."""
+import os
 import urllib.parse
 
 from . import _files
@@ -9,12 +10,18 @@ SUFFIXES = {"JR", "SR", "II", "III", "IV"}
 
 def download(url, dest, where, limit, order):
     query = urllib.parse.urlencode({"$where": where, "$limit": limit, "$order": order})
-    _files.fetch(f"{url}?{query}", dest, text=True)
-    n = sum(1 for _ in _files.rows(dest, encoding="utf-8"))
-    if n >= limit:
-        raise _files.DownloadError(f"{url}: {n} rows reached the limit {limit}, the file may be cut")
-    if n == 0:
-        raise _files.DownloadError(f"{url}: no rows (the dataset or its columns may have changed)")
+    new = dest + ".new"                            # checked before it replaces the file in use: a bad copy never looks fresh
+    try:
+        _files.fetch(f"{url}?{query}", new, text=True)
+        n = sum(1 for _ in _files.rows(new, encoding="utf-8"))
+        if n >= limit:
+            raise _files.DownloadError(f"{url}: {n} rows reached the limit {limit}, the file may be cut")
+        if n == 0:
+            raise _files.DownloadError(f"{url}: no rows (the dataset or its columns may have changed)")
+        os.replace(new, dest)
+    finally:
+        if os.path.exists(new):
+            os.remove(new)
     return dest
 
 

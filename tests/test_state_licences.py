@@ -60,6 +60,11 @@ class Readers(unittest.TestCase):
                          [("SAMPLE AIR INC.", "Jane Ann Roe", "licence qualifier", "CAC", "CAC0001", ""),
                           ("SAMPLE MECHANICAL LLC", "John Doe Jr", "licence qualifier", "CMC", "CMC0001", "")])
 
+    def test_florida_rows_without_the_alternate_number_use_the_class_and_number(self):
+        row = fl_row("CAC", "ROE, JANE", "SAMPLE AIR")[:20]               # the layout's last column missing
+        p = write(f"{self.d}/fl2.csv", None, [row])
+        self.assertEqual([f.licence for f in fldbpr.firms(p)], ["CAC0001"])
+
     def test_iowa_keeps_heating_and_air_registrations_with_the_registrant(self):
         head = ["registration_number", "first_name", "last_name", "business_name", "address_1", "address_2", "city", "state", "zip_code",
                 "county", "issue_date", "expire_date", "primary_activity"]
@@ -118,6 +123,40 @@ class HandSavedFlorida(unittest.TestCase):
         res = cache.refresh(d, ["fldbpr", "x"], registry=reg)
         self.assertEqual((res["fldbpr"]["status"], round(res["fldbpr"]["age_days"])), ("manual", 90))
         self.assertTrue(cache.usable(res))                       # an old hand-saved file is reported, never blocks the run
+
+
+class Downloads(unittest.TestCase):
+    """A download that fails its checks never replaces the file in use (so it can never look fresh) and leaves nothing behind."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def test_a_socrata_list_with_no_rows_keeps_the_old_file(self):
+        from unittest import mock
+        dest = write(f"{self.d}/orccb/or_ccb_hvac.csv", OR_HEAD, [["1"] + [""] * 11])
+        before = open(dest).read()
+
+        def fetch(url, path, **k):
+            write(path, OR_HEAD, [])
+        with mock.patch("leadforge.records._files.fetch", fetch):
+            with self.assertRaises(Exception):
+                orccb.download(self.d)
+        self.assertEqual(open(dest).read(), before)
+        self.assertEqual(sorted(os.listdir(f"{self.d}/orccb")), ["or_ccb_hvac.csv"])
+
+    def test_virginia_with_no_hvac_firms_keeps_the_old_file_and_leaves_no_raw_files(self):
+        from unittest import mock
+        dest = write(f"{self.d}/vadpor/va_hvac_contractors.txt", VA_HEAD, [["old"] * 20], delimiter="\t")
+        before = open(dest).read()
+
+        def fetch(url, path, **k):
+            write(path, VA_HEAD, [["27", "01", "1", "", "SAMPLE ROOFING", "", "", "", "", "VA", "", "", "", "", "", "", "", "A", "RBC", ""]],
+                  delimiter="\t")
+        with mock.patch("leadforge.records._files.fetch", fetch):
+            with self.assertRaises(Exception):
+                vadpor.download(self.d)
+        self.assertEqual(open(dest).read(), before)
+        self.assertEqual(sorted(os.listdir(f"{self.d}/vadpor")), ["va_hvac_contractors.txt"])
 
 
 class LicenceFirst(unittest.TestCase):
