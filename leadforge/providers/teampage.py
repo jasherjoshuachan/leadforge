@@ -3,8 +3,9 @@ a team, leadership or about page (on the same site, allowed by its robots.txt), 
 decision-maker title. Each name is then looked up once on SearXNG for that person's public LinkedIn profile, because the
 lists this feeds are worked on LinkedIn. A person whose profile contradicts the page can still go out on a third-party page
 that names them with a top title at this firm (the "press" tier); one with no profile or a role-less one goes out on the
-page alone (the "site" tier). Standard library only; pages drawn by JavaScript stay unread (a headless-browser re-read of
-the M-PR95 board's 70 empty sites found 0 more leaders, 18 Dec 2026).
+page alone (the "site" tier). Standard library only. A site whose plain pages show no leader can be read again in a
+headless browser after its JavaScript ran (leadforge.render, opt-in: LEADFORGE_RENDER=1 with Playwright installed; on the
+M-PR95 board's 70 empty sites it found 0 more leaders, 18 Dec 2026, so it is a safety net for JS-drawn team pages).
 
 Costs: page reads are counted as `teampage` units, the profile lookups as `searxng` units (both need caps). Use it last in
 a people chain, for firms where a plain search found nobody: e.g. "people_service": ["searxng", "teampage"].
@@ -16,6 +17,7 @@ import urllib.robotparser
 
 from ..http import Transport, HTTPError
 from ..models import Person
+from .. import render as _render
 from . import searxng
 
 NAME = "teampage"
@@ -658,10 +660,12 @@ def linkedin_for(name, firm_name, http=None, budget=None, also=()):
     return (link, role, text) if status == "confirmed" else ("", "", "")
 
 
-def site_people(http, budget, domain, info=None):
+def site_people(http, budget, domain, info=None, render=None):
     """(name, title, page url) for every decision-maker the firm's own pages print next to a top title, in page order; [] when the
     site is unreachable or its robots.txt says no. Page reads are charged to the teampage cap. ``info`` (a dict), when given,
-    gets "moved_to" (the host a redirect ended on) and "site_name" (that site's own name) when the site moved."""
+    gets "moved_to" (the host a redirect ended on) and "site_name" (that site's own name) when the site moved. ``render``
+    (a leadforge.render.Renderer), when given, reads the same site again after its JavaScript ran, only when the plain pages
+    show no leader: the home page and up to MAX_PAGES team pages, robots rules obeyed, every page read charged."""
     base = "https://" + domain
     if budget:
         budget.spend(NAME, 1, "robots.txt " + domain)
@@ -703,13 +707,45 @@ def site_people(http, budget, domain, info=None):
         if budget:
             budget.spend(NAME, 1, url)
         pages.append((url, _get(http, url)))
+    found, where = _people_on(pages)
+    if render is not None and not any(top_role(t) for _, t in found):
+        rendered = _rendered_pages(render, rp, budget, base, [u for u, _ in pages[1:]])
+        if rendered:
+            found, where = _people_on(rendered)
+    return [(n, t, where[n]) for n, t in found]
+
+
+def _people_on(pages):
     found, where = [], {}
     for url, page in pages:
         for n, t in read_people(_text(page)):
             if n.lower() not in {x[0].lower() for x in found}:
                 found.append((n, t))
                 where[n] = url
-    return [(n, t, where[n]) for n, t in found]
+    return found, where
+
+
+def _rendered_pages(render, rp, budget, base, plain_links):
+    """(url, html) for the home page and its team pages read in the browser: links from the drawn home page first, then the
+    plain ones, on the same host, robots allowed, MAX_PAGES at most. A page that ends on another host is dropped."""
+    if budget:
+        budget.spend(NAME, 1, "render " + base)
+    home, final = render.render(base + "/")
+    if not home or _host(final) != _host(base):
+        return []
+    pages, links = [(base, home)], []
+    for url in _links(home, base) + plain_links:
+        if url not in links:
+            links.append(url)
+    for url in links[:MAX_PAGES]:
+        if not rp.can_fetch("leadforge", url):
+            continue
+        if budget:
+            budget.spend(NAME, 1, "render " + url)
+        page, landed = render.render(url)
+        if page and _host(landed) == _host(base):
+            pages.append((url, page))
+    return pages
 
 
 def people(firm_name, titles=None, http=None, budget=None, domain=""):
@@ -724,7 +760,7 @@ def people(firm_name, titles=None, http=None, budget=None, domain=""):
         return []
     http = http or Transport()
     info = {}
-    found = site_people(http, budget, domain, info)
+    found = site_people(http, budget, domain, info, render=_render.renderer())
     # A site that moved to a parent company: its people are checked against the landed site's own specific name (and the
     # name we searched for), and go out under the landed name with the move in their evidence, so a hand check sees it.
     # No specific landed name: only the name we searched for counts, as for any site.
