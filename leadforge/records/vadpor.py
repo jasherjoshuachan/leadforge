@@ -17,31 +17,39 @@ SPECIALTY = "HVA"
 
 
 def download(data_dir):
+    """The four lists, HVAC firms only, into one file. It replaces the file in use only when it is whole and has firms; no partial
+    or raw file is left behind."""
     d = f"{data_dir}/vadpor"
-    dest, head, n = f"{d}/va_hvac_contractors.txt", None, 0
     os.makedirs(d, exist_ok=True)
-    with open(dest + ".part", "w", newline="", encoding="utf-8") as out:
-        w = csv.writer(out, delimiter="\t")
-        for f in FILES:
-            _files.fetch(BASE + f, f"{d}/{f}", text=True)
-            with open(f"{d}/{f}", newline="", encoding="latin-1") as fh:
-                r = csv.reader(fh, delimiter="\t")
-                h = [x.strip() for x in next(r, [])]
-                if head is None:
-                    head = h
-                    w.writerow(head)
-                elif h != head:
-                    raise _files.DownloadError(f"DPOR columns differ in {f}: {h[:4]}")
-                spec = head.index("LICENSE SPECIALTY")
-                for row in r:
-                    if len(row) > spec and SPECIALTY in row[spec].split():
-                        w.writerow(row)
-                        n += 1
-            os.remove(f"{d}/{f}")
-    if not n:
-        os.remove(dest + ".part")
-        raise _files.DownloadError("DPOR: no HVAC firms in the lists (the files may have changed)")
-    os.replace(dest + ".part", dest)
+    dest, part = f"{d}/va_hvac_contractors.txt", f"{d}/va_hvac_contractors.txt.part"
+    try:
+        head, n = None, 0
+        with open(part, "w", newline="", encoding="utf-8") as out:
+            w = csv.writer(out, delimiter="\t")
+            for f in FILES:
+                _files.fetch(BASE + f, f"{d}/{f}", text=True)
+                with open(f"{d}/{f}", newline="", encoding="latin-1") as fh:
+                    r = csv.reader(fh, delimiter="\t")
+                    h = [x.strip() for x in next(r, [])]
+                    if head is None:
+                        head = h
+                        w.writerow(head)
+                    elif h != head:
+                        raise _files.DownloadError(f"DPOR columns differ in {f}: {h[:4]}")
+                    if "LICENSE SPECIALTY" not in head:
+                        raise _files.DownloadError(f"DPOR: no LICENSE SPECIALTY column in {f}")
+                    spec = head.index("LICENSE SPECIALTY")
+                    for row in r:
+                        if len(row) > spec and SPECIALTY in row[spec].split():
+                            w.writerow(row)
+                            n += 1
+        if not n:
+            raise _files.DownloadError("DPOR: no HVAC firms in the lists (the files may have changed)")
+        os.replace(part, dest)
+    finally:
+        for f in [part] + [f"{d}/{x}" for x in FILES]:
+            if os.path.exists(f):
+                os.remove(f)
     return dest
 
 
