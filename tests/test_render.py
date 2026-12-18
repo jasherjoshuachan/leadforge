@@ -6,6 +6,7 @@ from unittest import mock
 
 from leadforge import render
 from leadforge.budget import Budget
+from leadforge.http import HTTPError
 from leadforge.providers import teampage
 from tests.test_teampage_reach import Site, TEAM
 
@@ -70,6 +71,33 @@ class RenderedRead(unittest.TestCase):
         self.assertEqual(b.used["teampage"], 2 + 2)                     # robots + home, then 2 browser pages
 
 
+    def test_a_team_page_that_refused_the_plain_reader_is_never_opened_in_the_browser(self):
+        for status in (401, 403, 429, 503):
+            class Walled(Site):
+                def request(self, method, url, **kw):
+                    if url == "https://js.test/leadership":
+                        self.urls.append(url)
+                        raise HTTPError(status, "", url)
+                    return super().request(method, url, **kw)
+            s = Walled({"https://js.test": '<div id="app"><a href="/leadership">Leadership</a></div>'})
+            r = FakeRenderer({"https://js.test/": DRAWN_HOME, "https://js.test/leadership": TEAM})
+            self.assertEqual(teampage.site_people(s, None, "js.test", render=r), [], status)
+            self.assertEqual(r.urls, [], status)                         # the whole site is left alone
+
+    def test_a_missing_team_page_still_lets_the_browser_read(self):
+        s = Site({"https://js.test": '<a href="/team">Team</a>'})           # /team is a plain 404, not a refusal
+        r = FakeRenderer({"https://js.test/": DRAWN_HOME, "https://js.test/leadership": TEAM})
+        self.assertEqual(len(teampage.site_people(s, None, "js.test", render=r)), 2)
+
+    def test_a_browser_that_could_not_start_is_charged_nothing(self):
+        s = Site({"https://js.test": SHELL})
+        r = FakeRenderer({})
+        r.broken = True
+        b = Budget({"teampage": 100})
+        self.assertEqual(teampage.site_people(s, b, "js.test", render=r), [])
+        self.assertEqual((r.urls, b.used["teampage"]), ([], 2))          # robots + home only
+
+
 class Switch(unittest.TestCase):
     def test_off_unless_asked(self):
         with mock.patch.dict(os.environ, {"LEADFORGE_RENDER": ""}):
@@ -83,6 +111,22 @@ class Switch(unittest.TestCase):
 
     def test_a_non_web_address_is_never_opened(self):
         self.assertEqual(render.Renderer().render("file:///etc/passwd"), ("", "file:///etc/passwd"))
+
+    def test_local_and_private_addresses_are_never_opened(self):
+        for u in ("http://localhost:8080/", "http://127.0.0.1/", "http://10.0.0.5/x", "http://192.168.1.1/", "http://169.254.169.254/",
+                  "http://[::1]/", "http://printer.local/", "http://a.localhost/"):
+            self.assertTrue(render._local(u), u)
+            self.assertEqual(render.Renderer().render(u), ("", u))
+        for u in ("https://acme.example/team", "https://93.184.216.34/"):
+            self.assertFalse(render._local(u), u)
+
+    def test_a_browser_that_failed_to_start_is_not_started_again(self):
+        r = render.Renderer()
+        with mock.patch.object(render.Renderer, "_start", side_effect=RuntimeError("no chromium")) as start:
+            self.assertEqual(r.render("https://acme.example/"), ("", "https://acme.example/"))
+            self.assertEqual(r.render("https://acme.example/team"), ("", "https://acme.example/team"))
+        self.assertTrue(r.broken)
+        self.assertEqual(start.call_count, 1)
 
 
 if __name__ == "__main__":

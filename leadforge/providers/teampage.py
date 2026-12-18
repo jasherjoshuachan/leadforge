@@ -220,11 +220,20 @@ def _split_titles(lines, step):
     return out
 
 
-def _fetch(http, url):
-    """(page text, address it ended at after redirects). ("", url) for a dead site, a timeout or a page that is not UTF-8."""
+REFUSED = (401, 403, 405, 406, 407, 429, 451, 503)     # the site said no (a bot wall, a rate limit), not "no such page"
+
+
+def _fetch(http, url, refused=None):
+    """(page text, address it ended at after redirects). ("", url) for a dead site, a timeout or a page that is not UTF-8.
+    ``refused`` (a list), when given, gets the url when the site refused the read (REFUSED statuses): the browser never
+    opens a page, or a site, that refused the plain reader."""
     try:
         r = http.request("GET", url, headers={"Accept": "text/html"}, timeout=30)
-    except (HTTPError, OSError, ValueError):
+    except HTTPError as e:
+        if refused is not None and int(e.status or 0) in REFUSED:
+            refused.append(url)
+        return "", url
+    except (OSError, ValueError):
         return "", url
     if not isinstance(r, dict):
         return "", url
@@ -674,7 +683,8 @@ def site_people(http, budget, domain, info=None, render=None):
         budget.spend(NAME, 1, "home " + domain)
     if not rp.can_fetch("leadforge", base + "/"):
         return []
-    home, final = _fetch(http, base)
+    refused = []
+    home, final = _fetch(http, base, refused)
     if not home and not domain.startswith("www."):       # some sites answer only on www: read that host's robots first
         www = "https://www." + domain
         if budget:
@@ -684,7 +694,7 @@ def site_people(http, budget, domain, info=None, render=None):
             return []
         if budget:
             budget.spend(NAME, 1, "home www." + domain)
-        home, final = _fetch(http, www)
+        home, final = _fetch(http, www, refused)
         base = www                                       # robots already read for this host
     if not home:
         return []
@@ -706,9 +716,11 @@ def site_people(http, budget, domain, info=None, render=None):
             continue
         if budget:
             budget.spend(NAME, 1, url)
-        pages.append((url, _get(http, url)))
+        pages.append((url, _fetch(http, url, refused)[0]))
     found, where = _people_on(pages)
-    if render is not None and not any(top_role(t) for _, t in found):
+    # the browser only re-reads a site that let the plain reader in everywhere: one refused page (a bot wall, a rate limit)
+    # and the site is left as it is, so the browser is never a way past a site's no
+    if render is not None and not refused and not any(top_role(t) for _, t in found):
         rendered = _rendered_pages(render, rp, budget, base, [u for u, _ in pages[1:]])
         if rendered:
             found, where = _people_on(rendered)
@@ -727,7 +739,10 @@ def _people_on(pages):
 
 def _rendered_pages(render, rp, budget, base, plain_links):
     """(url, html) for the home page and its team pages read in the browser: links from the drawn home page first, then the
-    plain ones, on the same host, robots allowed, MAX_PAGES at most. A page that ends on another host is dropped."""
+    plain ones, on the same host, robots allowed, MAX_PAGES at most. A page that ends on another host is dropped. A browser
+    that could not start reads nothing and is charged nothing."""
+    if getattr(render, "broken", False):
+        return []
     if budget:
         budget.spend(NAME, 1, "render " + base)
     home, final = render.render(base + "/")
@@ -740,6 +755,8 @@ def _rendered_pages(render, rp, budget, base, plain_links):
     for url in links[:MAX_PAGES]:
         if not rp.can_fetch("leadforge", url):
             continue
+        if getattr(render, "broken", False):
+            break
         if budget:
             budget.spend(NAME, 1, "render " + url)
         page, landed = render.render(url)

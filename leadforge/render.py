@@ -7,6 +7,7 @@ It identifies itself with leadforge's own user agent, obeys the robots rules its
 media or fonts, and does nothing to get past a bot wall: a page that refuses it stays unread.
 """
 import atexit
+import ipaddress
 import os
 import urllib.parse
 
@@ -19,6 +20,19 @@ SKIP_TYPES = {"image", "media", "font"}
 _shared = None
 
 
+def _local(url):
+    """True for an address on this machine or a private network (localhost, 10.x, 192.168.x, 169.254.x, ::1, .local ...):
+    a page's scripts may not reach them, since the plain reader never runs scripts. A name is judged by its text only."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+    if host in ("", "localhost") or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not ip.is_global
+
+
 def enabled():
     return os.environ.get("LEADFORGE_RENDER", "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -29,6 +43,7 @@ class Renderer:
 
     def __init__(self):
         self._pw = self._browser = self._ctx = None
+        self.broken = False              # set when the browser could not start: every later call reads nothing at once
 
     def _start(self):
         from playwright.sync_api import sync_playwright
@@ -36,16 +51,18 @@ class Renderer:
         self._browser = self._pw.chromium.launch(headless=True)
         self._ctx = self._browser.new_context(user_agent=UA, accept_downloads=False, java_script_enabled=True)
         self._ctx.route("**/*", lambda route: route.abort() if route.request.resource_type in SKIP_TYPES
-                        else route.continue_())
+                        or _local(route.request.url) else route.continue_())
 
     def render(self, url):
-        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        if self.broken or urllib.parse.urlsplit(url).scheme not in ("http", "https") or _local(url):
             return "", url
         try:
             if self._ctx is None:
                 self._start()
             page = self._ctx.new_page()
         except Exception:                # Playwright or its browser missing or broken: read nothing, never crash a run
+            self.broken = True
+            self.close()
             return "", url
         try:
             r = page.goto(url, wait_until="load", timeout=GOTO_TIMEOUT_MS)

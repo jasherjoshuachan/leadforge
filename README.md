@@ -194,7 +194,7 @@ search found nobody: it found a confirmed top person (CEO, founder, managing par
 in a headless browser (`leadforge.render`, optional): with `LEADFORGE_RENDER=1` and Playwright installed (`pip install playwright &&
 python -m playwright install chromium`), a site whose plain pages show no leader is read again after its scripts ran, the home page
 and up to 6 team pages, robots rules obeyed, leadforge's own user agent, the firm's own host only, every page charged to the
-`teampage` cap. A site that refuses the plain reader is not opened in the browser, and a bot wall is never worked around. Without
+`teampage` cap. A site that refused the plain reader on any page (401, 403, 429, 503 and the like) is not opened in the browser, a bot wall is never worked around, and a page's scripts may not reach this machine or a private network. Without
 Playwright nothing changes. On the 100-firm board (18 Dec 2026) the browser read 100 more pages and found 0 more leaders (59 right,
 3 wrong either way), so it is a safety net for sites that draw their team in the browser, not a source of today's numbers.
 `patterns` is a free email finder: it tries the usual address shapes for a person (first.last, flast, first, firstlast; at most
