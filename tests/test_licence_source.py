@@ -263,7 +263,11 @@ class Cache(unittest.TestCase):
     def test_the_real_registry_covers_the_licence_files_the_build_reads(self):
         self.assertEqual({k: v[0] for k, v in cache.REGISTRY.items()},
                          {"cslb": "cslb/c-20_by_county.csv", "cslb-personnel": "cslb/personnel.csv", "tdlr": "tdlr/ltairref.csv",
-                          "txentity": "txentity/tx_entities.csv"})
+                          "txentity": "txentity/tx_entities.csv", "orccb": "orccb/or_ccb_hvac.csv",
+                          "fldbpr": "fldbpr/CONSTRUCTIONLICENSE_1.csv", "iaccr": "iaccr/ia_contractors.csv",
+                          "ctlicence": "ctlicence/ct_hvac_contractors.csv", "vadpor": "vadpor/va_hvac_contractors.txt"})
+        for name, (rel, _) in records.LICENCES.items():       # the build reads the very file the refresh keeps
+            self.assertEqual(rel("C-20"), cache.REGISTRY[name][0], name)
 
 
 PAGE = ('<html><body><a href="/team">Our team</a></body></html>')
