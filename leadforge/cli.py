@@ -5,7 +5,7 @@
   leadforge bakeoff PEOPLE.csv OUT_DIR --finders a,b --verifiers c,d [--cap N]
   leadforge bench TRUTH.json ARM.json... [--segment S] [--pool]   scoreboard of people sources against a hand-checked key
   leadforge demo OUT_DIR                      the whole pipeline on built-in sample data, no keys, no network
-  leadforge records download SOURCE DATA_DIR  fetch a public-record file (form5500, osha300a, cslb, tdlr)
+  leadforge records download SOURCE DATA_DIR  fetch a public-record file (form5500, osha300a, cslb, tdlr, orccb, iaccr, ctlicence, vadpor)
   leadforge records refresh DATA_DIR [--sources cslb,tdlr,txentity] [--max-age-days 7] [--force]   weekly cache of the licence files
   leadforge records firms DATA_DIR OUT.csv --states TX,OH --naics 531 --min-staff 150 [--licences cslb,tdlr] [--websites N]
   leadforge records firms DATA_DIR OUT.csv --states TX,CA --min-staff 30 --licences cslb,tdlr --licence-first [--licence-dir DIR]
@@ -95,8 +95,8 @@ def cmd_records_refresh(a):
     except ValueError as e:
         sys.exit(str(e))
     print(json.dumps(res, indent=1))
-    if not all(r["have_file"] for r in res.values()):
-        sys.exit("records refresh: no file for " + ", ".join(n for n, r in res.items() if not r["have_file"]))
+    if not all(r["have_file"] for r in res.values() if not r.get("manual")):
+        sys.exit("records refresh: no file for " + ", ".join(n for n, r in res.items() if not r["have_file"] and not r.get("manual")))
 
 
 def cmd_records_firms(a):
@@ -144,7 +144,7 @@ def main(argv=None):
     be.add_argument("--segment", default=None); be.add_argument("--pool", action="store_true"); be.set_defaults(fn=cmd_bench)
     d = sub.add_parser("demo"); d.add_argument("out"); d.set_defaults(fn=cmd_demo)
     rec = sub.add_parser("records").add_subparsers(dest="what", required=True)
-    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr", "txentity"]); rd.add_argument("data_dir")
+    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr", "txentity", "orccb", "iaccr", "ctlicence", "vadpor"]); rd.add_argument("data_dir")
     rd.add_argument("--years", default="2024", help="form5500 form years, e.g. 2024,2025"); rd.add_argument("--url", help="osha300a file URL")
     rd.add_argument("--classification", default="C-20", help="cslb licence class"); rd.set_defaults(fn=cmd_records_download)
     rr = rec.add_parser("refresh"); rr.add_argument("data_dir"); rr.add_argument("--sources", default="", help="default cslb,tdlr,txentity (also cslb-personnel)")
@@ -153,7 +153,7 @@ def main(argv=None):
     rf.add_argument("--states", default=""); rf.add_argument("--naics", default="", help="NAICS prefixes, e.g. 531,2361")
     rf.add_argument("--min-staff", type=int, default=0); rf.add_argument("--years", default="2024", help="form5500 years ('' to skip)")
     rf.add_argument("--osha-year", default="2024", help="osha300a filing year ('' to skip)")
-    rf.add_argument("--licences", default="", help="cslb,tdlr: add phone, address and licence holder")
+    rf.add_argument("--licences", default="", help="cslb,tdlr,orccb,fldbpr,iaccr,ctlicence,vadpor: add phone, address and licence holder")
     rf.add_argument("--classification", default="C-20"); rf.add_argument("--keep-unsized", action="store_true")
     rf.add_argument("--require-licence", action="store_true", help="keep only firms a licence list confirmed")
     rf.add_argument("--licence-first", action="store_true", help="start from the licence lists; each needs a Form 5500 / OSHA size or is dropped")

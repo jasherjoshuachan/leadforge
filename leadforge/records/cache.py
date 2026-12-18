@@ -4,12 +4,15 @@ stamp stops a retry for a day, so a job that runs every weekday cannot loop on a
 
     leadforge records refresh DATA_DIR [--sources cslb,tdlr,txentity] [--max-age-days 7] [--force]
 
+A list a person saves by hand (fldbpr: its site refuses scripts) is never downloaded: refresh reports it as "manual" with its
+age, and `usable` does not count it (a missing or old hand-saved file costs that state's firms, never the whole run).
+
 Files live under DATA_DIR/<source>/ (never in git: they are public records of named businesses and people).
 """
 import os
 import time
 
-from . import cslb, tdlr, txentity, _files
+from . import cslb, tdlr, txentity, orccb, fldbpr, iaccr, ctlicence, vadpor, _files
 
 RETRY_AFTER_FAILURE_DAYS = 1
 DEFAULT_SOURCES = ("cslb", "tdlr", "txentity")
@@ -25,6 +28,11 @@ REGISTRY = {
     "cslb-personnel": ("cslb/personnel.csv", cslb.download_personnel),
     "tdlr": ("tdlr/ltairref.csv", tdlr.download),
     "txentity": ("txentity/tx_entities.csv", txentity.download),
+    "orccb": ("orccb/or_ccb_hvac.csv", orccb.download),
+    "fldbpr": (fldbpr.FILE, None),                    # manual: saved by hand from a browser (see fldbpr)
+    "iaccr": ("iaccr/ia_contractors.csv", iaccr.download),
+    "ctlicence": ("ctlicence/ct_hvac_contractors.csv", ctlicence.download),
+    "vadpor": ("vadpor/va_hvac_contractors.txt", vadpor.download),
 }
 
 
@@ -48,7 +56,10 @@ def refresh(data_dir, names=DEFAULT_SOURCES, max_age_days=7, force=False, now=No
         have = os.path.exists(path)
         age = (now - os.path.getmtime(path)) / 86400 if have else None
         res = {"path": path, "age_days": None if age is None else round(age, 1), "have_file": have}
-        if have and age < max_age_days and not force:
+        if download is None:
+            res["status"] = "manual" if have else "manual-missing"
+            res["manual"] = True
+        elif have and age < max_age_days and not force:
             res["status"] = "fresh"
         elif not force and os.path.exists(stamp) and (now - os.path.getmtime(stamp)) / 86400 < RETRY_AFTER_FAILURE_DAYS:
             res["status"] = "failed-recently"
@@ -69,5 +80,6 @@ def refresh(data_dir, names=DEFAULT_SOURCES, max_age_days=7, force=False, now=No
 
 
 def usable(result, max_stale_days=35):
-    """True when every source has a file that is not older than max_stale_days (a failed refresh with a recent file is fine)."""
-    return all(r["have_file"] and (r["age_days"] is None or r["age_days"] <= max_stale_days) for r in result.values())
+    """True when every source has a file that is not older than max_stale_days (a failed refresh with a recent file is fine).
+    Hand-saved lists are not counted."""
+    return all(r["have_file"] and (r["age_days"] is None or r["age_days"] <= max_stale_days) for r in result.values() if not r.get("manual"))

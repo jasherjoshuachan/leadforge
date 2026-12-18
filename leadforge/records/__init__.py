@@ -5,6 +5,11 @@ itself reported to a government body.
     osha300a   OSHA 300A injury summaries: name, EIN, address, NAICS, employees per site (summed per company)
     cslb       California contractor licences by class (C-20 = HVAC): name, address, phone
     tdlr       Texas air-conditioning contractor licences: business, licence holder, county (no issue date in the file)
+    orccb      Oregon contractor licences whose name says HVAC: business, responsible managing individual, phone, licence date
+    fldbpr     Florida air-conditioning and mechanical contractors: business, qualifier (file saved by hand: see fldbpr)
+    iaccr      Iowa plumbing/heating/AC contractor registrations: business, registrant
+    ctlicence  Connecticut heating, piping and cooling contractor licences that name a business: business, licence holder
+    vadpor     Virginia contractor firms with the HVAC specialty: business, licence date (no person)
     txentity   Texas Comptroller franchise taxpayers: entity charter date, the age proof for a Texas firm with no licence date
 
 `combine` joins them: sized sources on EIN, then on name + state; licence lists add phone, address and the licence holder
@@ -20,9 +25,33 @@ import os
 import re
 
 from ..models import Firm, as_dict
-from . import form5500, osha300a, cslb, tdlr, txentity
+from . import form5500, osha300a, cslb, tdlr, txentity, orccb, fldbpr, iaccr, ctlicence, vadpor
 
-SOURCES = {m.NAME: m for m in (form5500, osha300a, cslb, tdlr, txentity)}
+SOURCES = {m.NAME: m for m in (form5500, osha300a, cslb, tdlr, txentity, orccb, fldbpr, iaccr, ctlicence, vadpor)}
+# licence lists: name -> (file under the licence dir, reader(path, classification) -> Firms)
+LICENCES = {
+    "cslb": (lambda c: os.path.join("cslb", c.lower() + "_by_county.csv"), lambda p, c: cslb.firms(p, c)),
+    "tdlr": (lambda c: os.path.join("tdlr", "ltairref.csv"), lambda p, c: tdlr.firms(p)),
+    "orccb": (lambda c: os.path.join("orccb", "or_ccb_hvac.csv"), lambda p, c: orccb.firms(p)),
+    "fldbpr": (lambda c: fldbpr.FILE, lambda p, c: fldbpr.firms(p)),
+    "iaccr": (lambda c: os.path.join("iaccr", "ia_contractors.csv"), lambda p, c: iaccr.firms(p)),
+    "ctlicence": (lambda c: os.path.join("ctlicence", "ct_hvac_contractors.csv"), lambda p, c: ctlicence.firms(p)),
+    "vadpor": (lambda c: os.path.join("vadpor", "va_hvac_contractors.txt"), lambda p, c: vadpor.firms(p)),
+}
+
+
+def licence_firms(name, lic_dir, classification="C-20", stats=None):
+    """The Firms of one licence list. A list a person saves by hand (fldbpr) that is not on disk gives no firms and is noted in
+    stats[name]['missing']; any other missing file is an error."""
+    if name not in LICENCES:
+        raise ValueError(f"unknown licence list: {name} ({', '.join(LICENCES)})")
+    rel, reader = LICENCES[name]
+    path = os.path.join(lic_dir, rel(classification))
+    if not os.path.exists(path) and getattr(SOURCES[name], "MANUAL", False):
+        if stats is not None:
+            stats.setdefault(name, {})["missing"] = path
+        return []
+    return reader(path, classification)
 LEGAL = r"\b(inc|incorporated|llc|l l c|ltd|limited|lp|l p|llp|co|corp|corporation|company|the|and)\b"
 TRADE = r"\b(heating|cooling|air|conditioning|a c|hvac|plumbing|mechanical|services?|contractors?|systems|enterprises)\b"
 # NAICS prefixes a licensed HVAC/mechanical firm may file under (construction, repair, wholesale, equipment)
@@ -152,14 +181,7 @@ def build(data_dir, states=(), naics=(), min_staff=0, years=("2024",), osha_year
     oshas = sorted(glob.glob(os.path.join(data_dir, "osha300a", "*.csv")))
     if osha_year and oshas:
         sized.append(osha300a.firms(oshas[-1], osha_year, states, list(naics)))
-    lic = []
-    for name in licences:
-        if name == "cslb":
-            lic.append(cslb.firms(os.path.join(data_dir, "cslb", classification.lower() + "_by_county.csv"), classification))
-        elif name == "tdlr":
-            lic.append(tdlr.firms(os.path.join(data_dir, "tdlr", "ltairref.csv")))
-        else:
-            raise ValueError(f"unknown licence list: {name} (cslb, tdlr)")
+    lic = [licence_firms(name, data_dir, classification, stats) for name in licences]
     firms = combine(sized, lic, keep_unsized=keep_unsized)
     firms = [f for f in firms if (not states or f.state in states) and (f.staff >= min_staff or (keep_unsized and not f.staff))]
     if max_staff:                  # the biggest filers are often national groups filed under a borrowed code (12 Dec 2026:
@@ -172,7 +194,7 @@ def build(data_dir, states=(), naics=(), min_staff=0, years=("2024",), osha_year
             if f.state == "CA" and f.licence in found and not f.contact:
                 f.contact, f.contact_role = found[f.licence][0]
     if require_licence:
-        firms = [f for f in firms if any(x in f.source.split("+") for x in ("cslb", "tdlr"))]
+        firms = [f for f in firms if any(x in f.source.split("+") for x in LICENCES)]
     firms.sort(key=lambda f: -f.staff)
     for f in firms:
         f.legal_name, f.name = f.name, trading_name(f.name)
@@ -283,15 +305,7 @@ def build_licence_first(data_dir, states, min_staff, years=("2024", "2025"), osh
     states = [s.upper() for s in states]
     if not licences:
         raise ValueError("licence_first needs licences: a list such as [\"cslb\", \"tdlr\"]")
-    lic = []
-    for name in licences:
-        if name == "cslb":
-            lic.append([f for f in cslb.firms(os.path.join(lic_dir, "cslb", classification.lower() + "_by_county.csv"), classification)
-                        if not states or f.state in states])
-        elif name == "tdlr":
-            lic.append([f for f in tdlr.firms(os.path.join(lic_dir, "tdlr", "ltairref.csv")) if not states or f.state in states])
-        else:
-            raise ValueError(f"unknown licence list: {name} (cslb, tdlr)")
+    lic = [[f for f in licence_firms(name, lic_dir, classification, stats) if not states or f.state in states] for name in licences]
     sized = []
     if years:
         sized.append(form5500.firms(data_dir, list(years), states, []))
