@@ -8,11 +8,11 @@
 """
 from . import (hunter, serpapi, searxng, tavily, firecrawl, snov, skrapp, tomba, icypeas,
                kickbox, emailable, quickemailverification, smtpcheck, teampage, patterns, licence_holder, prospeo, getprospect,
-               datagma, lusha, minelead)
+               datagma, lusha, minelead, exa)
 
 ALL = {m.NAME: m for m in (hunter, serpapi, searxng, tavily, firecrawl, snov, skrapp, tomba, icypeas,
                            kickbox, emailable, quickemailverification, smtpcheck, teampage, patterns, licence_holder, prospeo, getprospect,
-                           datagma, lusha, minelead)}
+                           datagma, lusha, minelead, exa)}
 
 
 def by_capability(cap):
