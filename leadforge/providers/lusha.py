@@ -3,7 +3,8 @@ The v2 person endpoint stopped on 30 Nov 2026 (Lusha's v3 migration guide), so t
 API access with strict rate limits. Two charges per lookup, one for the search and one for the revealed email, so a lookup
 spends 2 units of the `lusha` cap: set the cap in credits. The key goes in the `api_key` header. Only a `work` address is
 taken; Lusha's own confidence (A+, A, B ...) sets ours. Lusha answers from its own database, so the address may sit on a
-mail domain other than the website's."""
+mail domain other than the website's. Live test (19 Dec 2026, free account): every one of 5 US decision makers came back
+COMPLIANCE_RESTRICTED ("Contact is restricted due to compliance rules"), 0 credits: read as not found."""
 from ..http import HTTPError, Transport
 from ..keys import need
 from ..models import EmailFind
@@ -37,5 +38,6 @@ def find_email(first, last, domain, http=None, budget=None):
         return EmailFind(None, None, "not_found", NAME, 0, "no work email")
     best = work[0]
     conf = str(best.get("confidence") or "")
-    used = int(((r.get("billing") or {}).get("creditsCharged")) or UNITS)
+    charged = (r.get("billing") or {}).get("creditsCharged")
+    used = int(charged) if isinstance(charged, (int, float)) else UNITS
     return EmailFind(best["email"].strip(), CONF.get(conf.upper(), 0.5), "found", NAME, used, conf or "work")

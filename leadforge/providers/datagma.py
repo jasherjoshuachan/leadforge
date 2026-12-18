@@ -2,8 +2,9 @@
 Free plan: the pricing page says 100 credits a month with API access on every plan (its API page says 90 emails a year: check
 the dashboard); 0 credits when nothing verified is found. The key goes in the `apiId` query parameter (http.redact hides it).
 `company` takes a domain or a company name; we send the domain. Response: email, emailDomain, status, mxfound, smtpCheck,
-cachAll (spelled so). The status values are not published, so the decision here rests on the booleans: an address on a
-catch-all domain (cachAll) is only a guess and gets low confidence, so the pipeline's verifier and its risky gate decide."""
+cachAll (spelled so), creditBurn, currentCredit. Live replies (19 Dec 2026): status "Valid" with the address (creditBurn 1),
+"NotFound" with email null (creditBurn 0); smtpCheck and cachAll came back null. "Valid" is trusted; any other status with an
+address, or cachAll, is a guess with low confidence, so the pipeline's verifier and its risky gate decide."""
 from ..http import HTTPError, Transport, url
 from ..keys import need
 from ..models import EmailFind
@@ -27,6 +28,9 @@ def find_email(first, last, domain, http=None, budget=None):
     e, st = (d.get("email") or "").strip(), str(d.get("status") or "")
     if not e or "@" not in e or "*" in e:
         return EmailFind(None, None, "not_found", NAME, 0, st or "no email")
+    used = int(d.get("creditBurn") or 1) if str(d.get("creditBurn") or "1").isdigit() else 1
     if d.get("cachAll") or d.get("catchAll"):
-        return EmailFind(e, 0.5, "found", NAME, 1, f"{st}/catch-all")
-    return EmailFind(e, 0.9 if d.get("smtpCheck") else 0.6, "found", NAME, 1, f"{st}/smtp {d.get('smtpCheck')}")
+        return EmailFind(e, 0.5, "found", NAME, used, f"{st}/catch-all")
+    if st.lower() == "valid" or d.get("smtpCheck"):
+        return EmailFind(e, 0.9, "found", NAME, used, st or "smtp")
+    return EmailFind(e, 0.5, "found", NAME, used, st or "unverified")

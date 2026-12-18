@@ -9,6 +9,7 @@ from leadforge.http import HTTPError, redact
 from leadforge.pipeline import KEYS, ProfileError, check_profile
 from leadforge.providers import ALL, datagma, lusha, minelead
 
+NOSLEEP = lambda s: None
 ENV = {"DATAGMA_API_KEY": "test-d", "LUSHA_API_KEY": "test-l", "MINELEAD_API_KEY": "test-m"}
 
 
@@ -113,7 +114,7 @@ class Lusha(unittest.TestCase):
 class Minelead(unittest.TestCase):
     def test_find_with_quality(self):
         h = FakeHTTP({"status": "found", "email": "m.hill@example.com", "quality": 92})
-        e = minelead.find_email("Mia", "Hill", "example.com", http=h)
+        e = minelead.find_email("Mia", "Hill", "example.com", http=h, sleep=NOSLEEP)
         self.assertEqual((e.email, e.status, e.confidence, e.credits), ("m.hill@example.com", "found", 0.92, 1))
         method, u, _, _, _ = h.calls[0]
         self.assertEqual(method, "GET")
@@ -122,19 +123,78 @@ class Minelead(unittest.TestCase):
             self.assertIn(part, u)
 
     def test_emails_list_shape_is_read_too(self):
-        e = minelead.find_email("A", "B", "example.com", http=FakeHTTP({"status": "found", "emails": [{"email": "a@example.com", "quality": 70}]}))
+        e = minelead.find_email("A", "B", "example.com", http=FakeHTTP({"status": "found", "emails": [{"email": "a@example.com", "quality": 70}]}), sleep=NOSLEEP)
         self.assertEqual((e.email, e.confidence), ("a@example.com", 0.7))
 
     def test_not_found(self):
         for reply in ({"status": "not_found"}, {}, {"status": "found", "email": "a.*****@example.com"}):
-            e = minelead.find_email("A", "B", "example.com", http=FakeHTTP(reply))
+            e = minelead.find_email("A", "B", "example.com", http=FakeHTTP(reply), sleep=NOSLEEP)
             self.assertEqual((e.email, e.status, e.credits), (None, "not_found", 0))
 
     def test_each_call_counts_against_the_cap(self):
         b = Budget({"minelead": 1}, strict=True)
-        minelead.find_email("A", "B", "example.com", http=FakeHTTP({}), budget=b)
+        minelead.find_email("A", "B", "example.com", http=FakeHTTP({}), budget=b, sleep=NOSLEEP)
         with self.assertRaises(CapReached):
             minelead.find_email("A", "B", "example.com", http=FakeHTTP({}), budget=b)
+
+
+class LiveShapes(unittest.TestCase):
+    """The replies the live test of 19 Dec 2026 got back, reduced to their fields (made-up names and domains)."""
+    @mock.patch.dict(os.environ, ENV)
+    def test_datagma_valid_and_not_found(self):
+        e = datagma.find_email("T", "G", "example.com", http=FakeHTTP({"email": "t.g@example.com", "status": "Valid", "smtpCheck": None,
+                                                                       "cachAll": None, "creditBurn": "1", "currentCredit": "98"}))
+        self.assertEqual((e.email, e.confidence, e.credits), ("t.g@example.com", 0.9, 1))
+        e = datagma.find_email("G", "K", "example.com", http=FakeHTTP({"email": None, "status": "NotFound", "creditBurn": "0"}))
+        self.assertEqual((e.email, e.status, e.credits), (None, "not_found", 0))
+        e = datagma.find_email("A", "B", "example.com", http=FakeHTTP({"email": "a@example.com", "status": "MostProbable"}))
+        self.assertEqual(e.confidence, 0.5)
+
+    @mock.patch.dict(os.environ, ENV)
+    def test_minelead_success_catch_all_not_found(self):
+        e = minelead.find_email("T", "G", "example.com", sleep=NOSLEEP,
+                                http=FakeHTTP({"status": "success", "email": "t.g@example.com", "quality": 100}))
+        self.assertEqual((e.email, e.confidence), ("t.g@example.com", 1.0))
+        for reply in ({"status": "catch-all", "email": "no emails found", "message": "catch all domain, no emails found"},
+                      {"status": "not found", "email": "no emails found"}):
+            e = minelead.find_email("A", "B", "example.com", http=FakeHTTP(reply), sleep=NOSLEEP)
+            self.assertEqual((e.email, e.status), (None, "not_found"))
+
+    @mock.patch.dict(os.environ, ENV)
+    def test_minelead_waits_between_calls_and_retries_a_wait_answer_once(self):
+        slept, now = [], [1000.0]
+        clock = lambda: now[0]
+        sleep = lambda s: (slept.append(s), now.__setitem__(0, now[0] + s))
+        minelead._last[0] = 0.0
+        minelead.find_email("A", "B", "example.com", http=FakeHTTP({"status": "not found"}), sleep=sleep, clock=clock)
+        now[0] += 5
+        minelead.find_email("A", "B", "example.com", http=FakeHTTP({"status": "not found"}), sleep=sleep, clock=clock)
+        self.assertEqual(slept, [26.0])                                 # 31 s after the last call
+        class Wait(FakeHTTP):
+            def request(self, *a, **k):
+                self.calls.append(a)
+                return ({"status": "error", "message": "You need to wait 29 seconds before making another request"}
+                        if len(self.calls) == 1 else {"status": "success", "email": "a@example.com", "quality": 90})
+        now[0] += 100
+        slept.clear()
+        h = Wait()
+        e = minelead.find_email("A", "B", "example.com", http=h, sleep=sleep, clock=clock)
+        self.assertEqual((e.email, len(h.calls)), ("a@example.com", 2))
+        self.assertEqual(slept[0], 30)
+        class AlwaysWait(FakeHTTP):
+            def request(self, *a, **k):
+                return {"status": "error", "message": "You need to wait 30 seconds"}
+        with self.assertRaises(HTTPError):
+            minelead.find_email("A", "B", "example.com", http=AlwaysWait(), sleep=sleep, clock=clock)
+
+    @mock.patch.dict(os.environ, ENV)
+    def test_lusha_compliance_restricted_is_a_free_not_found(self):
+        e = lusha.find_email("A", "B", "example.com", http=FakeHTTP({"results": [{"clientReferenceId": "1", "error": {
+            "code": "COMPLIANCE_RESTRICTED", "message": "Contact is restricted due to compliance rules"}}],
+            "billing": {"creditsCharged": 0}}))
+        self.assertEqual((e.email, e.status, e.credits), (None, "not_found", 0))
+        found = dict(Lusha.FOUND, billing={"creditsCharged": 0})
+        self.assertEqual(lusha.find_email("A", "B", "example.com", http=FakeHTTP(found)).credits, 0)
 
 
 if __name__ == "__main__":
