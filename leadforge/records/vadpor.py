@@ -1,7 +1,9 @@
 """Virginia Board for Contractors licences (DPOR regulant lists, https://www.dpor.virginia.gov/RegulantLists, free, refreshed
 every five business days): Class A, B and C contractor firms. Only firms holding the HVAC specialty ("HVA") are kept (about
 4,300). A firm licence names no person (the individual-name column is empty on firm rows), so these firms carry no contact
-and the people services find the boss; the certification date is the firm's own licence date (its age proof).
+and the people services find the boss; the certification date is the firm's own licence date (its age proof). The firm's
+email gives its website when the domain carries the firm's name (_files.site_from_email; about 700 firms), so those cost
+no website search.
 """
 import csv
 import os
@@ -63,7 +65,8 @@ def firms(path):
                 continue
             seen.add(num)
             issued = _files.iso_date(r.get("CERTIFICATION DATE", ""))
-            out.append(Firm(name=biz, domain="", state=(r.get("STATE") or "VA").upper(), city=r.get("CITY", "").title(), source=NAME,
+            site = _files.site_from_email(biz, r.get("EMAILADDRESS", ""))
+            out.append(Firm(name=biz, domain=site, state=(r.get("STATE") or "VA").upper(), city=r.get("CITY", "").title(), source=NAME,
                             address=" ".join(x for x in (r.get("FIRST LINE ADDRESS"), r.get("FIVE DIGIT ZIP CODE")) if x),
                             code="Class " + r.get("LICENSE RANK", ""), licence=num, founded=issued,
                             age_source=f"Virginia contractor licence {num} issued {issued}" if issued else "",
