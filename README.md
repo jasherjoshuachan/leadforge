@@ -189,6 +189,10 @@ Yahoo answered. Use it as a first pass in front of serpapi, not instead of it.
 date are kept, and the evidence is `Name - Title at Company | Current role: Title at Company`, so the same vetting reads it.
 Exa's 402 (the month's credit used up) stops it for the rest of the run like a cap. A good place in a chain is after the free
 searches and before the paid ones: `["searxng", "teampage", "exa", "serpapi"]`.
+`pdl` (`PDL_API_KEY`) asks People Data Labs for people whose current job is at the firm's website at owner or C-suite level
+(at most 3 profiles a firm, 1 credit each); a profile at another site is dropped, and the evidence has the same shape as
+`exa`'s. Its free plan (100 credits a month, no card, contact fields hidden) answers 402 when used up, read as a cap. Its
+allowance is small, so it goes last in a chain.
 `teampage` reads the firm's own website (home page plus up to 6 team, leadership or about pages on the same site,
 robots.txt respected, standard library only) for names printed next to a top title, then looks each one up once on
 SearXNG for a LinkedIn profile that names the person and whose own role (title middle or the snippet's "Role at
@@ -232,6 +236,7 @@ ended in a usable result. Sample sizes are small; run your own bake-off before t
 | Tavily | LinkedIn-restricted search with role text | ~0.75 vetted leads per search; name collisions need exact matching | core |
 | Firecrawl | read a firm's leadership page | 15 credits, 1 extra lead | trial |
 | Exa (`exa`, category people) | people search with each person's current title and employer | 19 Dec 2026, 5 known leaders at 4 firms: found 4 with the right title; about 8 in 10 results were at the searched firm. Free plan: $10 of credit a month, no card (about 1,400 searches) | core |
+| People Data Labs (`pdl`) | people search by firm website, owner/C-suite level, current title + LinkedIn | 19 Dec 2026, 5 known leaders at 4 firms: found 3, every result at the searched firm. Free plan: 100 credits a month (1 per profile), no card, contact data hidden | core |
 
 **Work email: finders** (12 people, the same for every finder; "deliverable" = majority of 3 verifiers)
 
