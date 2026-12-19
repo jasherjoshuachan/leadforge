@@ -13,7 +13,8 @@ itself reported to a government body.
     txentity   Texas Comptroller franchise taxpayers: entity charter date, the age proof for a Texas firm with no licence date
 
 `combine` joins them: sized sources on EIN, then on name + state; licence lists add phone, address and the licence holder
-to a sized firm with the same name in the same state. Records have no website: step 2 (searxng.website) finds it.
+to a sized firm with the same name in the same state. Records have no website, except where a licence
+list gives one (Virginia's firm email, records._files.site_from_email): step 2 (searxng.website) finds the rest.
 
 `build(..., licence_first=True)` turns that round: the licence lists are the firm universe (a licence proves the trade and, for
 cslb, the firm's age), and each licensed business needs a size from Form 5500 or OSHA 300A under the same name in the same

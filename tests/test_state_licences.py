@@ -95,6 +95,25 @@ class Readers(unittest.TestCase):
         self.assertEqual([(f.name, f.state, f.contact, f.founded, f.age_kind, f.code) for f in got],
                          [("SAMPLE HEATING CO", "VA", "", "1990-04-26", "licence", "Class A")])
 
+    def test_virginia_firm_email_gives_the_site_only_when_the_domain_carries_the_firms_name(self):
+        rows = [["27", "01", str(100 + i), "", biz, "1 Main", "", "", "RICHMOND", "VA", "23220", "0000", "", "", "", "08/31/2027",
+                 "04/26/1990", "A", "HVA", mail] for i, (biz, mail) in enumerate([
+                     ("SAMPLE HEATING & COOLING LLC", "Office@SampleHeatingCooling.com"),
+                     ("SAMPLE HEATING & COOLING LLC", "jroe@gmail.com"),            # same firm twice: the first licence counts
+                     ("OTHER AIR INC", "jroe@gmail.com"),                         # free mail: no site
+                     ("NORTHWIND MECHANICAL INC", "j.roe@parentgroup.com"),       # a parent or another firm's domain: no site
+                     ("PEAK HEATING INC", "info@peak.com"),                       # 'heating' is missing from the domain: no site
+                     ("QUILL AIR INC", ""),
+                     ("ROE HVAC INC", "not-an-email")])]
+        got = {f.licence: f.domain for f in vadpor.firms(write(f"{self.d}/va.txt", VA_HEAD, rows, delimiter="\t"))}
+        self.assertEqual(got, {"100": "sampleheatingcooling.com", "101": "", "102": "", "103": "", "104": "", "105": "", "106": ""})
+
+    def test_site_from_email_uses_the_registrable_domain(self):
+        from leadforge.records import _files
+        self.assertEqual(_files.site_from_email("Sample Mechanical Inc", "jane@mail.samplemechanical.com"), "samplemechanical.com")
+        self.assertEqual(_files.site_from_email("Sample Mechanical Inc", "jane@samplemechanical.co.uk"), "")
+        self.assertEqual(_files.site_from_email("Sample Mechanical Inc", "a@b@samplemechanical.com"), "")
+
 
 class HandSavedFlorida(unittest.TestCase):
     def test_a_missing_florida_file_gives_no_firms_and_is_noted_but_never_fails(self):

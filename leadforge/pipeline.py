@@ -288,10 +288,14 @@ def _records_firms(profile, hooks, call, log, errors, funnel=None):
             continue                                 # by name (trading and filed), before a search is spent
         if hooks["is_excluded"](f, profile):
             continue                                 # excluded companies (e.g. firms an earlier run searched) cost nothing either
-        try:
-            got = call(web.website, f.name, f.city, f.state, **web_kw)
-        except CapReached:
-            break
+        if f.domain:                                 # the licence list gave the site (records._files.site_from_email): no search
+            got = (f.domain, 2)
+            stats["website_from_licence"] = stats.get("website_from_licence", 0) + 1
+        else:
+            try:
+                got = call(web.website, f.name, f.city, f.state, **web_kw)
+            except CapReached:
+                break
         if not got or not got[0] or got[0] in doms:
             continue
         f.domain = got[0]

@@ -133,6 +133,21 @@ def digits(s):
     return re.sub(r"\D", "", s or "")
 
 
+def site_from_email(firm_name, email):
+    """The firm's website from an address a licence list gives for it ('office@samplehvac.com' -> 'samplehvac.com'), only when
+    the domain passes the same strict check the website search applies to a result: an own-site domain (not Gmail, a directory
+    or a foreign site) that carries the firm's own name, with its further distinctive words too. Otherwise '' and the search
+    finds the site as before. Saves one search per firm; never a guess."""
+    from ..providers import searxng
+    email = (email or "").strip().lower()
+    if email.count("@") != 1:
+        return ""
+    dom = searxng.registrable(email.split("@")[1])
+    if not searxng.firm_site(dom) or searxng.name_match(firm_name, dom) != 2 or searxng._rest_missing(firm_name, dom, ""):
+        return ""
+    return dom
+
+
 def to_int(s):
     try:
         return int(float(s or 0))

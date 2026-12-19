@@ -81,6 +81,18 @@ class RecordsPipeline(unittest.TestCase):
         firms = records.read_csv(os.path.join(self.out, "firms.csv"))
         self.assertEqual([(f.name, f.legal_name) for f in firms], [("Alpha Homes", "ALPHA HOMES LLC"), ("Beta Properties", "BETA PROPERTIES INC")])
 
+    def test_a_firm_whose_licence_gave_its_site_costs_no_website_search(self):
+        """A licence list that gives the firm's own site (Virginia's firm email, records._files.site_from_email) skips the
+        search: that firm costs nothing, the others are searched as before, and the funnel counts the skipped searches."""
+        from leadforge.models import Firm
+        built = [Firm(name="Alpha Homes", domain="alphahomes.example", state="TX", city="Dallas", staff=900, source="vadpor"),
+                 Firm(name="Beta Properties", domain="", state="TX", city="Austin", staff=500, source="vadpor")]
+        with mock.patch.object(records, "build", return_value=built):
+            rep = pipeline.run(self.profile(), self.out, log=lambda *_: None, env_check=False)
+        self.assertEqual(self.web.calls, [("website", "Beta Properties")])
+        self.assertEqual(rep["firms"], 2)
+        self.assertEqual({r["domain"] for r in self.rows()}, {"alphahomes.example", "beta.example"})
+
     def test_a_moved_firms_email_is_looked_for_at_its_current_domain(self):
         """A people service that followed the firm's site to its new host (teampage, a moved firm) puts that host on the
         Person; the email finder, the email check and the domain column use it, not the old one (17 Dec 2026 review)."""
