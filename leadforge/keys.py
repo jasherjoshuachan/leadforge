@@ -20,6 +20,7 @@
     LUSHA_API_KEY                           Lusha (Contacts, API v3)
     MINELEAD_API_KEY                        Minelead (Email Finder)
     EXA_API_KEY                             Exa (people search)
+    PDL_API_KEY                             People Data Labs (people search)
 
 `leadforge providers` lists which ones are set. Load a private file with `set -a; . ./my.env; set +a`.
 """
