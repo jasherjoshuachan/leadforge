@@ -5,8 +5,10 @@
   leadforge bakeoff PEOPLE.csv OUT_DIR --finders a,b --verifiers c,d [--cap N]
   leadforge bench TRUTH.json ARM.json... [--segment S] [--pool]   scoreboard of people sources against a hand-checked key
   leadforge demo OUT_DIR                      the whole pipeline on built-in sample data, no keys, no network
-  leadforge records download SOURCE DATA_DIR  fetch a public-record file (form5500, osha300a, cslb, tdlr, orccb, iaccr, ctlicence, vadpor)
+  leadforge records download SOURCE DATA_DIR  fetch a public-record file (form5500, osha300a, cslb, tdlr, orccb, iaccr, ctlicence, vadpor,
+                                              overture with --overture-states VA,FL --overture-categories hvac_service,plumbing)
   leadforge records refresh DATA_DIR [--sources cslb,tdlr,txentity] [--max-age-days 7] [--force]   weekly cache of the licence files
+                                              (--sources overture adds the Overture Maps website listings, at most monthly; needs duckdb)
   leadforge records firms DATA_DIR OUT.csv --states TX,OH --naics 531 --min-staff 150 [--licences cslb,tdlr] [--websites N]
   leadforge records firms DATA_DIR OUT.csv --states TX,CA --min-staff 30 --licences cslb,tdlr --licence-first [--licence-dir DIR]
                                               companies from those files, sized, joined, optionally with websites (searxng)
@@ -82,6 +84,13 @@ def cmd_records_download(a):
         print(src.download(a.data_dir, a.classification))
     elif a.source == "cslb-personnel":
         print(records.cslb.download_personnel(a.data_dir))
+    elif a.source == "overture":
+        from .records import overture, _files
+        try:
+            print(overture.download(a.data_dir, _csv_list(a.overture_states), _csv_list(a.overture_categories)))
+        except (ValueError, _files.DownloadError) as e:
+            sys.exit(str(e))
+        print(overture.summary(a.data_dir), file=sys.stderr)
     else:
         print(src.download(a.data_dir))
 
@@ -90,11 +99,18 @@ def cmd_records_refresh(a):
     from . import records
     from .records import cache
     names = _csv_list(a.sources) or list(cache.DEFAULT_SOURCES)
+    opts = {}
+    if _csv_list(a.overture_states) or _csv_list(a.overture_categories):
+        opts["overture"] = {"states": _csv_list(a.overture_states), "categories": _csv_list(a.overture_categories)}
     try:
-        res = cache.refresh(a.data_dir, names, a.max_age_days, a.force, log=lambda m: print(m, file=sys.stderr))
+        res = cache.refresh(a.data_dir, names, a.max_age_days, a.force, log=lambda m: print(m, file=sys.stderr), options=opts)
     except ValueError as e:
         sys.exit(str(e))
     print(json.dumps(res, indent=1))
+    if "overture" in res:
+        from .records import overture
+        r = res["overture"]
+        print(f"overture: {r['status']}. " + overture.summary(a.data_dir) + (f" ({r['error']})" if r.get("error") else ""), file=sys.stderr)
     if not all(r["have_file"] for r in res.values() if not r.get("manual")):
         sys.exit("records refresh: no file for " + ", ".join(n for n, r in res.items() if not r["have_file"] and not r.get("manual")))
 
@@ -144,10 +160,15 @@ def main(argv=None):
     be.add_argument("--segment", default=None); be.add_argument("--pool", action="store_true"); be.set_defaults(fn=cmd_bench)
     d = sub.add_parser("demo"); d.add_argument("out"); d.set_defaults(fn=cmd_demo)
     rec = sub.add_parser("records").add_subparsers(dest="what", required=True)
-    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr", "txentity", "orccb", "iaccr", "ctlicence", "vadpor"]); rd.add_argument("data_dir")
+    rd = rec.add_parser("download"); rd.add_argument("source", choices=["form5500", "osha300a", "cslb", "cslb-personnel", "tdlr", "txentity", "orccb", "iaccr", "ctlicence", "vadpor", "overture"]); rd.add_argument("data_dir")
     rd.add_argument("--years", default="2024", help="form5500 form years, e.g. 2024,2025"); rd.add_argument("--url", help="osha300a file URL")
-    rd.add_argument("--classification", default="C-20", help="cslb licence class"); rd.set_defaults(fn=cmd_records_download)
-    rr = rec.add_parser("refresh"); rr.add_argument("data_dir"); rr.add_argument("--sources", default="", help="default cslb,tdlr,txentity (also cslb-personnel)")
+    rd.add_argument("--classification", default="C-20", help="cslb licence class")
+    rd.add_argument("--overture-states", default="", help="overture: states to list, e.g. VA,FL")
+    rd.add_argument("--overture-categories", default="", help="overture: place categories, e.g. hvac_service,plumbing,contractor")
+    rd.set_defaults(fn=cmd_records_download)
+    rr = rec.add_parser("refresh"); rr.add_argument("data_dir"); rr.add_argument("--sources", default="", help="default cslb,tdlr,txentity (also cslb-personnel, overture)")
+    rr.add_argument("--overture-states", default="", help="overture: states to hold (added to those already held)")
+    rr.add_argument("--overture-categories", default="", help="overture: place categories to hold (added to those already held)")
     rr.add_argument("--max-age-days", type=float, default=7); rr.add_argument("--force", action="store_true"); rr.set_defaults(fn=cmd_records_refresh)
     rf = rec.add_parser("firms"); rf.add_argument("data_dir"); rf.add_argument("out")
     rf.add_argument("--states", default=""); rf.add_argument("--naics", default="", help="NAICS prefixes, e.g. 531,2361")

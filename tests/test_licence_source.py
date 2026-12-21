@@ -265,7 +265,8 @@ class Cache(unittest.TestCase):
                          {"cslb": "cslb/c-20_by_county.csv", "cslb-personnel": "cslb/personnel.csv", "tdlr": "tdlr/ltairref.csv",
                           "txentity": "txentity/tx_entities.csv", "orccb": "orccb/or_ccb_hvac.csv",
                           "fldbpr": "fldbpr/CONSTRUCTIONLICENSE_1.csv", "iaccr": "iaccr/ia_contractors.csv",
-                          "ctlicence": "ctlicence/ct_hvac_contractors.csv", "vadpor": "vadpor/va_hvac_contractors.txt"})
+                          "ctlicence": "ctlicence/ct_hvac_contractors.csv", "vadpor": "vadpor/va_hvac_contractors.txt",
+                          "overture": "overture/manifest.json"})
         for name, (rel, _) in records.LICENCES.items():       # the build reads the very file the refresh keeps
             self.assertEqual(rel("C-20"), cache.REGISTRY[name][0], name)
 

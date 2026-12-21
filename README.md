@@ -136,6 +136,34 @@ python3 -m leadforge records firms data hvac.csv --states TX,CA --min-staff 30 -
   or were ambiguous, plus firms with a date, record contacts tried and owners confirmed.
 * The files are public records of named people and businesses: they live under `DIR/<source>/` and are never committed.
 
+### Websites from Overture Maps (no search)
+
+Records have no website, and a search for each firm spends the monthly search share. [Overture Maps](https://overturemaps.org)
+publishes free business listings (name, address, website; a release every month). With `"overture": true` in the profile's
+`records`, a firm with no website yet is looked up there first, and only a firm Overture cannot place is searched. The order is:
+the website a licence list gave (`website_from_licence`), then Overture (`website_from_overture`), then the search. Measured 19 Dec
+2026 on Florida and Virginia HVAC: a website for 19 of 40 firms considered, the same domain as our own search 17 of 19 times (the
+other two were the same firm on an older domain); 703 of the 4,041 firms on the Virginia licence list.
+
+```bash
+pip install duckdb                      # optional: only the download needs it, nothing else in leadforge does
+python3 -m leadforge records refresh DIR --sources overture --overture-states VA,FL \
+    --overture-categories hvac_service,plumbing,contractor,building_contractor,commercial_refrigeration,air_duct_cleaning_service,hvac_supplier,mechanical_engineer,altering_and_remodeling_contractor
+```
+
+The categories are Overture place categories and come from the caller (the example is HVAC; real estate would be others). The
+newest release is found by listing the public bucket (no account, nothing paid), one scan covers all the states asked for (about
+4 minutes and 5 MB for two states), and it writes `DIR/overture/<release>/<ST>.csv` (name, city, state, postcode, website,
+category) and `manifest.json` last. A refresh never runs more than once in 28 days (releases are monthly), repeats the states and
+categories already held when none are named, adds new ones to them, and a failed download keeps the files in use. The profile
+takes `"overture_deny": [...]` to replace the built-in list of equipment-maker domains (carrier.com, bryant.com, trane.com and
+the other dealer-locator hosts).
+
+The match is strict: the same name after `records.name_key` (filed name and trading name both tried), in the same state; the
+same city is preferred, and a state-only match counts only when the name is the one listing in the state. Refused: Facebook,
+Yelp, `business.site`, free site builders (their domain is shared), a page deep in a host that does not carry the firm's name
+(dealer locators, third-party listings), and two different websites for one match. Unsure gives nothing and the search runs.
+
 ## Change the target
 
 Nothing is tied to one industry. A profile (JSON) sets who you look for:
