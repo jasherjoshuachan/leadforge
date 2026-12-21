@@ -280,6 +280,15 @@ def _records_firms(profile, hooks, call, log, errors, funnel=None):
     web = ALL[profile.get("website_service", "searxng")]
     web_kw = {"words": profile["website_words"]} if profile.get("website_words") else {}    # trade words, see searxng.website
     limit = profile.get("max_firms", 20)
+    index = None
+    if rc.get("overture"):                           # Overture listings give a website for about half the trades firms: no search for those
+        from .records import overture
+        index = overture.load_index(rc["data_dir"], profile.get("states") or None)
+        if index is None:
+            msg = "overture: no files (leadforge records refresh DATA_DIR --sources overture); every firm without a licence site is searched"
+            log(msg); stats["overture_index"] = "missing"
+        else:
+            log(f"overture: {index.rows} listings, release {index.release}")
     picked, doms = [], set()
     for f in _spread(built, len(built)):
         if len(picked) >= limit:
@@ -288,9 +297,14 @@ def _records_firms(profile, hooks, call, log, errors, funnel=None):
             continue                                 # by name (trading and filed), before a search is spent
         if hooks["is_excluded"](f, profile):
             continue                                 # excluded companies (e.g. firms an earlier run searched) cost nothing either
-        if f.domain:                                 # the licence list gave the site (records._files.site_from_email): no search
-            got = (f.domain, 2)
+        if not f.domain and index is not None:       # order: the licence's own email site, then Overture, then a search
+            f.domain = overture.site_for(f, index, rc.get("overture_deny"))
+            if f.domain:
+                stats["website_from_overture"] = stats.get("website_from_overture", 0) + 1
+        elif f.domain:
             stats["website_from_licence"] = stats.get("website_from_licence", 0) + 1
+        if f.domain:                                 # a site from the licence list (records._files.site_from_email) or Overture: no search
+            got = (f.domain, 2)
         else:
             try:
                 got = call(web.website, f.name, f.city, f.state, **web_kw)
