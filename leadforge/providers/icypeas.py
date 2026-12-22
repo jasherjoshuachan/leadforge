@@ -1,5 +1,6 @@
 """Icypeas email search (async: start, then read). Docs: https://api-doc.icypeas.com"""
 import time
+from ..budget import CreditsGone, charged_call
 from ..http import Transport
 from ..keys import need
 from ..models import EmailFind
@@ -11,9 +12,14 @@ API = "https://app.icypeas.com/api"
 
 def find_email(first, last, domain, http=None, budget=None, wait=90):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 1, f"find {domain}")
-    h = {"Authorization": need("ICYPEAS_API_KEY")}
+    try:
+        return charged_call(budget, NAME, 1, f"find {domain}", lambda a: _search(http, first, last, domain, wait, a))
+    except CreditsGone:                              # no second account to fall over to: the answer is the same as it always was
+        return EmailFind(None, None, "error", NAME, 1, "INSUFFICIENT_FUNDS")
+
+
+def _search(http, first, last, domain, wait, account):
+    h = {"Authorization": need("ICYPEAS_API_KEY", account=account)}
     start = http.request("POST", API + "/email-search", headers=h, body={"firstname": first, "lastname": last, "domainOrCompany": domain})
     sid = (start.get("item") or {}).get("_id")
     if not sid:
@@ -30,7 +36,9 @@ def find_email(first, last, domain, http=None, budget=None, wait=90):
             if emails:
                 e = emails[0]
                 return EmailFind(e.get("email"), {"ultra_sure": 1.0, "sure": 0.9, "probable": 0.6}.get(e.get("certainty"), 0.4), "found", NAME, 1, e.get("certainty", ""))
-            if st in ("BAD_INPUT", "INSUFFICIENT_FUNDS", "ABORTED"):
+            if st == "INSUFFICIENT_FUNDS":
+                raise CreditsGone(st)                # find_email: tried on the next account if there is one
+            if st in ("BAD_INPUT", "ABORTED"):
                 return EmailFind(None, None, "error", NAME, 1, st)
             return EmailFind(None, None, "not_found", NAME, 1, st)
     return EmailFind(None, None, "pending", NAME, 1, "timeout")

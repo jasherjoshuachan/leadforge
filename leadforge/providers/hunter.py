@@ -1,5 +1,6 @@
 """Hunter.io. Discover (company search) is free; Finder costs 1 credit, Verifier 0.5.
 Docs: https://hunter.io/api-documentation/v2"""
+from ..budget import charged_call
 from ..http import Transport, url
 from ..keys import need
 from ..models import Firm, EmailFind, Verify
@@ -33,9 +34,8 @@ def discover(state, headcounts=("201-500", "501-1000", "1001-5000", "5001-10000"
 
 def find_email(first, last, domain, http=None, budget=None):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 1, f"find {domain}")
-    r = http.request("GET", url(API + "/email-finder", domain=domain, first_name=first, last_name=last, api_key=need("HUNTER_API_KEY")))
+    r = charged_call(budget, NAME, 1, f"find {domain}", lambda a: http.request(
+        "GET", url(API + "/email-finder", domain=domain, first_name=first, last_name=last, api_key=need("HUNTER_API_KEY", account=a))))
     d = r.get("data") or {}
     e = d.get("email")
     return EmailFind(email=e, confidence=(d.get("score") or 0) / 100 if e else None, status="found" if e else "not_found",
@@ -44,16 +44,15 @@ def find_email(first, last, domain, http=None, budget=None):
 
 def verify(email, http=None, budget=None):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 0.5, f"verify {email}")
-    d = (http.request("GET", url(API + "/email-verifier", email=email, api_key=need("HUNTER_API_KEY"))).get("data") or {})
+    d = (charged_call(budget, NAME, 0.5, f"verify {email}", lambda a: http.request(
+        "GET", url(API + "/email-verifier", email=email, api_key=need("HUNTER_API_KEY", account=a)))).get("data") or {})
     s = d.get("status") or ""
     verdict = {"valid": "deliverable", "invalid": "undeliverable", "accept_all": "risky", "webmail": "risky",
                "disposable": "undeliverable"}.get(s, "unknown")
     return Verify(email=email, verdict=verdict, source=NAME, credits=0.5, raw_status=s)
 
 
-def balance(http=None):
+def balance(http=None, account=1):
     http = http or Transport()
-    d = http.request("GET", url(API + "/account", api_key=need("HUNTER_API_KEY"))).get("data") or {}
+    d = http.request("GET", url(API + "/account", api_key=need("HUNTER_API_KEY", account=account))).get("data") or {}
     return d.get("requests")

@@ -1,32 +1,35 @@
 """Snov.io email finder (name + domain). OAuth client credentials, async task.
 Docs: https://snov.io/api"""
 import time
+from ..budget import charged_call
 from ..http import Transport, url
 from ..keys import need
 from ..models import EmailFind
 
 NAME = "snov"
 CAPABILITIES = ("email_find",)
-_tok = {}
+_tok = {}                                          # one token per account
 
 
-def _token(http):
-    if _tok.get("t") and _tok["exp"] > time.time():
-        return _tok["t"]
-    cid, sec = need("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET")
+def _token(http, account=1):
+    t = _tok.get(account) or {}
+    if t.get("t") and t["exp"] > time.time():
+        return t["t"]
+    cid, sec = need("SNOV_CLIENT_ID", "SNOV_CLIENT_SECRET", account=account)
     r = http.request("POST", "https://api.snov.io/v1/oauth/access_token",
                      body={"grant_type": "client_credentials", "client_id": cid, "client_secret": sec}, form=True)
-    _tok.update(t=r["access_token"], exp=time.time() + int(r.get("expires_in", 3000)) - 60)
-    return _tok["t"]
+    _tok[account] = {"t": r["access_token"], "exp": time.time() + int(r.get("expires_in", 3000)) - 60}
+    return _tok[account]["t"]
 
 
 def find_email(first, last, domain, http=None, budget=None, wait=60):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 1, f"find {domain}")
-    h = {"Authorization": "Bearer " + _token(http)}
-    start = http.request("POST", "https://api.snov.io/v2/emails-by-domain-by-name/start", headers=h,
-                         body={"rows": [{"first_name": first, "last_name": last, "domain": domain}]})
+
+    def begin(account):
+        h = {"Authorization": "Bearer " + _token(http, account)}
+        return h, http.request("POST", "https://api.snov.io/v2/emails-by-domain-by-name/start", headers=h,
+                               body={"rows": [{"first_name": first, "last_name": last, "domain": domain}]})
+    h, start = charged_call(budget, NAME, 1, f"find {domain}", begin)
     task = (start.get("data") or {}).get("task_hash") or start.get("task_hash")
     if not task:
         return EmailFind(None, None, "error", NAME, 1, str(start)[:120])
@@ -46,7 +49,7 @@ def find_email(first, last, domain, http=None, budget=None, wait=60):
     return EmailFind(None, None, "pending", NAME, 1, "timeout")
 
 
-def balance(http=None):
+def balance(http=None, account=1):
     http = http or Transport()
-    r = http.request("GET", "https://api.snov.io/v1/get-balance", headers={"Authorization": "Bearer " + _token(http)})
+    r = http.request("GET", "https://api.snov.io/v1/get-balance", headers={"Authorization": "Bearer " + _token(http, account)})
     return (r.get("data") or {}).get("balance")

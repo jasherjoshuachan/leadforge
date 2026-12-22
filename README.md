@@ -200,6 +200,19 @@ from the file that sets them. `monthly_share` splits a month between campaigns, 
 its own part even while the month has room, a service missing from its row gets nothing, a month or campaign with no
 row is refused (never unlimited), and shares that add up to more than the monthly cap are refused. `exclude_companies` drops those companies (e.g. existing customers). The bake-off does
 not use the ledger: count its spend yourself.
+
+**A second free account.** A service with its own API key can draw on a second account's credits on top of the first:
+give its monthly cap one number per account, `"monthly_caps": {"prospeo": [80, 80]}` (a plain `80` is one account, as always),
+and set the second key under the same name with `_2` on the end (`PROSPEO_API_KEY_2`; Snov and Tomba need both of their
+names, `SNOV_CLIENT_ID_2` + `SNOV_CLIENT_SECRET_2`). Spending goes to account 1 until its own number is used, then to
+account 2; when a provider answers that an account's credits are gone (HTTP 402, or its own "insufficient credits" reply),
+the same call is sent again on the next account, charged once there, and the first account is not asked again that month.
+An account counts only once its key is set, so a cap set before the key arrives leaves account 1 working alone (the run
+log says so). `monthly_share` keeps naming the service (`"prospeo": 30`): a share is part of the service's total over all its
+accounts. In the ledger the service's row is still the whole month (`used`, and `by` campaign); `prospeo#2` counts account 2
+on its own (account 1 is the total less the others, so earlier history and jobs that know nothing of accounts count as
+account 1), and `"out": [1]` in the row marks an account the provider said was empty. `leadforge providers` lists each
+extra account's balance. Not for `searxng`, `teampage`, `smtpcheck` and the other services with no credits of their own.
 `smtpcheck` is your own email verifier: `leadforge/tools/smtpcheck.py` runs on a server whose outbound port 25 is
 open (few hosts allow it by default; check before you buy) and leadforge calls it over SSH (`SMTPCHECK_SSH=user@host`).
 It asks the mail server about the address and about a made-up one at the same domain, then hangs up before DATA:
