@@ -20,7 +20,8 @@ import sys
 
 from . import pipeline, bakeoff
 from .budget import Budget
-from .keys import MissingKey
+from .keys import MissingKey, env_name
+from .pipeline import KEYS
 from .providers import ALL
 
 
@@ -35,6 +36,20 @@ def cmd_providers(_):
         except Exception as e:  # a balance endpoint being down must not stop the listing
             line += f" key set, balance unavailable: {str(e)[:60]}"
         print(line)
+        for acct in _more_accounts(name):
+            try:
+                bal = mod.balance(account=acct) if hasattr(mod, "balance") else "-"
+                print(f"{'':24} {'':28} account {acct}: key set, balance: {bal}")
+            except Exception as e:  # noqa: BLE001 - same as above
+                print(f"{'':24} {'':28} account {acct}: key set, balance unavailable: {str(e)[:60]}")
+
+
+def _more_accounts(name):
+    """2, 3 ... for each extra free account of a service whose key is set (NAME_2, NAME_3)."""
+    names, n = KEYS.get(name), 2
+    while names and name not in pipeline.NO_ACCOUNTS and all(os.environ.get(env_name(k, n), "").strip() for k in names):
+        yield n
+        n += 1
 
 
 def cmd_run(a):

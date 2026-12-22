@@ -13,7 +13,8 @@ import time
 
 from .budget import Budget, CapReached
 from .http import Transport, HTTPError
-from .keys import MissingKey
+from .keys import MissingKey, env_name
+from .ledger import is_multi, total_cap
 from .models import Firm, as_dict
 from .providers import ALL, hunter
 from . import plugins
@@ -31,8 +32,33 @@ KEYS = {"hunter": ("HUNTER_API_KEY",), "serpapi": ("SERPAPI_API_KEY",), "searxng
         "exa": ("EXA_API_KEY",), "pdl": ("PDL_API_KEY",)}
 
 
+# Services with no credit-limited API key of their own: a second account makes no sense for them.
+NO_ACCOUNTS = {"searxng", "teampage", "licence_holder", "smtpcheck", "patterns"}
+
+
 class ProfileError(Exception):
     pass
+
+
+def live_caps(monthly_caps, env=None, say=None):
+    """The monthly caps a run can use. A cap that is a list ("prospeo": [80, 80]) has one account per number; an account
+    counts only once its key is set (PROSPEO_API_KEY_2, in the order of the list), so a cap set before the key arrives, or a
+    second key missing from one machine, leaves the first account working alone. A list left with one account is that
+    account's plain number, exactly as if the profile had never mentioned a second one."""
+    env = os.environ if env is None else env
+    out = {}
+    for svc, cap in (monthly_caps or {}).items():
+        if is_multi(cap):
+            usable = 1
+            while usable < len(cap) and KEYS.get(svc) and all((env.get(env_name(k, usable + 1)) or "").strip() for k in KEYS[svc]):
+                usable += 1
+            if usable < len(cap) and say:
+                say(f"{svc}: {len(cap)} accounts in monthly_caps but only {usable} with a key set "
+                    f"({', '.join(env_name(k, usable + 1) for k in KEYS[svc])} is missing): using {usable}")
+            cap = cap[:usable]
+            cap = cap[0] if len(cap) == 1 else cap
+        out[svc] = cap
+    return out
 
 
 def _title(t):
@@ -94,12 +120,25 @@ def check_profile(profile, env_check=True):
         problems.append("monthly_caps needs ledger_dir (where the month's totals are kept)")
     if profile.get("monthly_share") and not profile.get("ledger_dir"):
         problems.append("monthly_share needs ledger_dir (where each campaign's part of the month is counted)")
+    bad_lists = set()
+    for svc, cap in (profile.get("monthly_caps") or {}).items():
+        if isinstance(cap, list):
+            if svc in NO_ACCOUNTS or svc not in KEYS:
+                problems.append(f"monthly_caps.{svc}: a list of accounts is only for a service with its own API key")
+                bad_lists.add(svc)
+            if not cap or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and c >= 0 for c in cap):
+                problems.append(f"monthly_caps.{svc}: give one number of at least 0 per account, e.g. [80, 80]")
+                bad_lists.add(svc)
     for month, rows in (profile.get("monthly_share") or {}).items():
         for svc in set().union(*[set(r) for r in rows.values()]) if rows else ():
             total = sum(float(r.get(svc, 0)) for r in rows.values())
-            cap = (profile.get("monthly_caps") or {}).get(svc)
+            configured = (profile.get("monthly_caps") or {}).get(svc)
+            if svc in bad_lists:
+                continue
+            cap = total_cap(configured)                  # all accounts of a service together; a plain number as it was
             if cap is not None and total > cap:
-                problems.append(f"monthly_share {month}: '{svc}' shares add up to {total:g}, over its monthly cap {cap}")
+                shown = f"{cap:g} ({len(configured)} accounts)" if is_multi(configured) else cap
+                problems.append(f"monthly_share {month}: '{svc}' shares add up to {total:g}, over its monthly cap {shown}")
     if profile.get("monthly_share"):
         import time
         try:
@@ -327,7 +366,7 @@ def _run(profile, out_dir, http, log):
         from .ledger import Ledger
         ledger = Ledger(profile["ledger_dir"])
     budget = Budget(profile.get("caps"), log_path=os.path.join(out_dir, "spend.jsonl"), strict=True, ledger=ledger,
-                    monthly_caps=profile.get("monthly_caps"), who=profile.get("name", ""),
+                    monthly_caps=live_caps(profile.get("monthly_caps"), say=log), who=profile.get("name", ""),
                     share=share_for(profile, ledger.month) if ledger else None)
     errors = []
     funnel = {}                                      # what each step kept, written to report.json for a human read

@@ -5,6 +5,7 @@ spends 2 units of the `lusha` cap: set the cap in credits. The key goes in the `
 taken; Lusha's own confidence (A+, A, B ...) sets ours. Lusha answers from its own database, so the address may sit on a
 mail domain other than the website's. Live test (19 Dec 2026, free account): every one of 5 US decision makers came back
 COMPLIANCE_RESTRICTED ("Contact is restricted due to compliance rules"), 0 credits: read as not found."""
+from ..budget import charged_call
 from ..http import HTTPError, Transport
 from ..keys import need
 from ..models import EmailFind
@@ -18,18 +19,20 @@ CONF = {"A+": 0.9, "A": 0.85, "B+": 0.7, "B": 0.65}
 
 def find_email(first, last, domain, http=None, budget=None):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, UNITS, f"find {domain}")
     body = {"contacts": [{"clientReferenceId": "1", "firstName": first, "lastName": last, "companyDomain": domain}],
             "reveal": ["emails"]}
+
+    def ask(account):
+        r = http.request("POST", API, headers={"api_key": need("LUSHA_API_KEY", account=account)}, body=body, timeout=60)
+        if str(r.get("status") or "").upper() == "OUT_OF_CREDITS":
+            raise HTTPError(402, r, API)
+        return r
     try:
-        r = http.request("POST", API, headers={"api_key": need("LUSHA_API_KEY")}, body=body, timeout=60)
+        r = charged_call(budget, NAME, UNITS, f"find {domain}", ask)
     except HTTPError as e:
         if e.status == 404:
             return EmailFind(None, None, "not_found", NAME, 0, "404")
         raise                                       # 401 bad key, 402 no credits, 403 v3 not enabled, 429: the pipeline logs it
-    if str(r.get("status") or "").upper() == "OUT_OF_CREDITS":
-        raise HTTPError(402, r, API)
     res = (r.get("results") or [{}])[0] or {}
     if res.get("error"):
         return EmailFind(None, None, "not_found", NAME, 0, str((res["error"] or {}).get("code") or "error"))

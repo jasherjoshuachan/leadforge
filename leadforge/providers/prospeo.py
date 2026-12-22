@@ -2,6 +2,7 @@
 Free plan: 100 credits a month; the API allows 1 request a second and 50 a day. A credit is spent only when an email is
 found; NO_MATCH (HTTP 400) is free and is a plain not_found here. Prospeo answers from its own index, so the address
 can sit on another domain than the firm's website (a company that mails from a second domain)."""
+from ..budget import charged_call
 from ..http import HTTPError, Transport
 from ..keys import need
 from ..models import EmailFind
@@ -14,11 +15,10 @@ CONF = {"VERIFIED": 0.95}                         # other statuses (e.g. unverif
 
 def find_email(first, last, domain, http=None, budget=None):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 1, f"find {domain}")
     body = {"only_verified_email": False, "data": {"first_name": first, "last_name": last, "company_website": domain}}
     try:
-        r = http.request("POST", API + "/enrich-person", headers={"X-KEY": need("PROSPEO_API_KEY")}, body=body)
+        r = charged_call(budget, NAME, 1, f"find {domain}", lambda a: http.request(
+            "POST", API + "/enrich-person", headers={"X-KEY": need("PROSPEO_API_KEY", account=a)}, body=body))
     except HTTPError as e:
         code = e.body.get("error_code") if isinstance(e.body, dict) else ""
         if e.status == 400 and code == "NO_MATCH":

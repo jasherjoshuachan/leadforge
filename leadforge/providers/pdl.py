@@ -5,7 +5,7 @@ most SIZE profiles and spends SIZE units of the budget up front. PDL refuses wit
 reported as a cap reached; 404 means nobody matched. Docs: https://docs.peopledatalabs.com/docs/person-search-api"""
 import re
 
-from ..budget import CapReached
+from ..budget import CapReached, charged_call
 from ..http import HTTPError, Transport
 from ..keys import need
 from ..models import Person
@@ -28,12 +28,10 @@ def people(firm_name, titles=None, domain="", http=None, budget=None):
     if not site:
         return []                          # PDL is asked by website only: a name alone matches too loosely
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, SIZE, firm_name)
     body = {"query": {"bool": {"must": [{"term": {"job_company_website": site}},
                                         {"terms": {"job_title_levels": LEVELS}}]}}, "size": SIZE}
     try:
-        r = http.request("POST", URL, headers={"X-Api-Key": need("PDL_API_KEY")}, body=body)
+        r = charged_call(budget, NAME, SIZE, firm_name, lambda a: http.request("POST", URL, headers={"X-Api-Key": need("PDL_API_KEY", account=a)}, body=body))
     except HTTPError as e:
         if e.status == 402:
             raise CapReached("pdl: People Data Labs refused (402): the month's free credits are used up") from e

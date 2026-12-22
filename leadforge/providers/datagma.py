@@ -5,6 +5,7 @@ the dashboard); 0 credits when nothing verified is found. The key goes in the `a
 cachAll (spelled so), creditBurn, currentCredit. Live replies (19 Dec 2026): status "Valid" with the address (creditBurn 1),
 "NotFound" with email null (creditBurn 0); smtpCheck and cachAll came back null. "Valid" is trusted; any other status with an
 address, or cachAll, is a guess with low confidence, so the pipeline's verifier and its risky gate decide."""
+from ..budget import charged_call
 from ..http import HTTPError, Transport, url
 from ..keys import need
 from ..models import EmailFind
@@ -16,10 +17,9 @@ API = "https://gateway.datagma.net/api/ingress/v8/findEmail"
 
 def find_email(first, last, domain, http=None, budget=None):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 1, f"find {domain}")
     try:
-        r = http.request("GET", url(API, apiId=need("DATAGMA_API_KEY"), firstName=first, lastName=last, company=domain), timeout=90)
+        r = charged_call(budget, NAME, 1, f"find {domain}", lambda a: http.request(
+            "GET", url(API, apiId=need("DATAGMA_API_KEY", account=a), firstName=first, lastName=last, company=domain), timeout=90))
     except HTTPError as e:
         if e.status == 404:
             return EmailFind(None, None, "not_found", NAME, 0, "404")

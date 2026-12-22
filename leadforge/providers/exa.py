@@ -4,7 +4,7 @@ credit a month with no card, and refuses with 402 once it is used up, which this
 Docs: https://exa.ai/docs/reference/verticals/people"""
 import re
 
-from ..budget import CapReached
+from ..budget import CapReached, charged_call
 from ..http import HTTPError, Transport
 from ..keys import need
 from ..models import Person
@@ -49,11 +49,10 @@ def _pick(roles, firm_name):
 
 def people(firm_name, titles=None, domain="", http=None, budget=None):
     http = http or Transport()
-    if budget:
-        budget.spend(NAME, 1, firm_name)
+    body = {"query": _query(firm_name, titles, domain), "category": "people", "numResults": 10}
     try:
-        r = http.request("POST", "https://api.exa.ai/search", headers={"x-api-key": need("EXA_API_KEY")},
-                         body={"query": _query(firm_name, titles, domain), "category": "people", "numResults": 10})
+        r = charged_call(budget, NAME, 1, firm_name, lambda a: http.request(
+            "POST", "https://api.exa.ai/search", headers={"x-api-key": need("EXA_API_KEY", account=a)}, body=body))
     except HTTPError as e:
         if e.status == 402:
             raise CapReached("exa: Exa refused (402): the month's free credit is used up") from e
